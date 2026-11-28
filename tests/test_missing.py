@@ -5,7 +5,7 @@ import pytest
 from perinatal_ews import config as cfgmod
 from perinatal_ews import synthetic
 from perinatal_ews.detect import detect
-from perinatal_ews.missing import unknown_as_cases, unknown_in_denominator, unknown_sensitivity
+from perinatal_ews.missing import unknown_as_all_cases, unknown_as_cases, unknown_in_denominator, unknown_sensitivity
 from perinatal_ews.schema import TOTAL_SUBGROUP
 
 
@@ -28,6 +28,38 @@ def test_adds_unknowns_and_suppressed_unknown_makes_row_unusable():
     assert alt["denominator"].tolist()[0] == 105
     assert np.isnan(alt.at[1, "numerator"]) and np.isnan(alt.at[1, "denominator"])
     assert t.at[0, "denominator"] == 100  # input untouched
+
+
+def test_upper_bound_counts_unknowns_as_cases():
+    t = pd.DataFrame({"numerator": [10.0, 10.0], "denominator": [100.0, 100.0], "unknown": [5.0, np.nan]})
+    alt = unknown_as_all_cases(t)
+    assert alt.at[0, "numerator"] == 15 and alt.at[0, "denominator"] == 105
+    assert np.isnan(alt.at[1, "numerator"]) and np.isnan(alt.at[1, "denominator"])
+    assert t.at[0, "numerator"] == 10  # input untouched
+    with pytest.raises(ValueError, match="unknown"):
+        unknown_as_all_cases(t.drop(columns="unknown"))
+
+
+def test_upper_bound_reveals_a_rise_hidden_by_unrecorded_cases(cfg, tidy):
+    year = int(tidy["year"].max())
+    base = detect(tidy, cfg)
+    st = base[(base["level"] == "stable") & (base["indicator"] == "preterm_birth")].iloc[0]
+    t = tidy.copy()
+    row = (t["geo_id"] == st["geo_id"]) & (t["indicator"] == st["indicator"]) & (t["year"] == year)
+    # Half the county's births have the item unknown in the target year: counted as cases they
+    # raise the rate far above its history; counted as non-cases they lower it.
+    t.loc[row, "unknown"] = t.loc[row, "denominator"] * 0.5
+    sens = unknown_sensitivity(t, cfg)
+    assert {"rate_upper", "z_upper", "level_upper", "changed_upper", "change_upper"} <= set(sens.columns)
+    r = sens.set_index(["indicator", "geo_id"]).loc[(st["indicator"], st["geo_id"])]
+    assert r["level_excluded"] == "stable" and r["level_upper"] == "alert"
+    assert r["changed_upper"] and r["change_upper"] == "stable -> alert"
+    assert r["rate_upper"] > r["rate_excluded"] > r["rate_included"]
+    assert sens.iloc[0]["changed"] or sens.iloc[0]["changed_upper"]  # changed rows are listed first
+    # With no unknowns, the upper bound reproduces the default exactly.
+    zero = unknown_sensitivity(t.assign(unknown=0.0), cfg)
+    assert (zero["level_upper"].astype(str) == zero["level_excluded"].astype(str)).all()
+    assert not zero["changed_upper"].any()
 
 
 def test_requires_unknown_column(cfg, tidy):
@@ -78,7 +110,7 @@ def test_run_writes_sensitivity_file_only_with_unknown_column(tmp_path, tidy):
     tidy.to_csv(f, index=False)
     main(["run", "--input", str(f), "--out", str(tmp_path / "a")])
     out = pd.read_csv(tmp_path / "a" / "unknown_sensitivity.csv")
-    assert {"level_excluded", "level_included", "changed"} <= set(out.columns)
+    assert {"level_excluded", "level_included", "changed", "level_upper", "changed_upper"} <= set(out.columns)
     tidy.drop(columns="unknown").to_csv(f, index=False)
     main(["run", "--input", str(f), "--out", str(tmp_path / "b")])
     assert not (tmp_path / "b" / "unknown_sensitivity.csv").exists()
@@ -165,7 +197,8 @@ def test_sensitivity_reports_eclampsia_variant(cfg, tidy):
     assert {"unknown_as_case", "level_as_case", "changed_as_case", "change_as_case"} <= set(sens.columns)
     r = sens.set_index(["indicator", "geo_id"]).loc[("gestational_hypertension", gh["geo_id"])]
     assert r["changed_as_case"] and r["change_as_case"] == "stable -> alert"
-    assert sens.iloc[0]["changed_as_case"]                          # listed first
+    any_change = sens[["changed", "changed_as_case", "changed_upper"]].any(axis=1)
+    assert any_change[sens["changed_as_case"]].index.max() < (~any_change).idxmax()  # listed first
     other = sens[sens["indicator"] != "gestational_hypertension"]
     assert other["level_as_case"].isna().all() and not other["changed_as_case"].any()
     # With no such births anywhere, the variant reproduces the default exactly.

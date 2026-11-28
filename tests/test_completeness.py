@@ -133,11 +133,12 @@ def test_drop_of_cases_hides_a_real_change(cfg, demo, base):
     assert base[key] == "alert"
     t = synthetic.drop_completeness(tidy, [key[0]], [YEAR], 0.25, case_relative_chance=3, indicators=[key[1]])
     assert _levels(detect(t, cfg))[key] != "alert"
-    # The sensitivity analysis counts unknowns as births without the outcome, which lowers the rate
-    # further, so it does not reveal a change hidden this way.
+    # Counting unknowns as births without the outcome lowers the rate further, so it does not reveal
+    # a change hidden this way; the upper bound (every unknown counted as a case) does.
     sens = unknown_sensitivity(t, cfg)
     sens = sens[sens["subgroup"] == TOTAL_SUBGROUP].set_index(["geo_id", "indicator"])
     assert sens.at[key, "level_included"] != "alert"
+    assert sens.at[key, "level_upper"] == "alert" and sens.at[key, "changed_upper"]
 
 
 def test_drop_of_cases_in_large_counties_creates_alerts_elsewhere(cfg, demo, base, unchanged_by_size):

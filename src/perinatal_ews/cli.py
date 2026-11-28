@@ -46,6 +46,8 @@ def _run(tidy: pd.DataFrame, cfg: dict, out: Path, year: int | None, truth: pd.D
         sens.to_csv(out / "unknown_sensitivity.csv", index=False)
         print(f"Missing-data sensitivity: {int(sens['changed'].sum())} flags change when births with the item "
               f"unknown are counted in the denominator (unknown_sensitivity.csv).")
+        print(f"  {int(sens['changed_upper'].sum())} flags change when they are all counted as cases "
+              f"(upper bound, *_upper columns).")
         if "changed_as_case" in sens.columns:
             print(f"  {int(sens['changed_as_case'].sum())} flags change when births with the item unknown are "
                   f"counted as cases under the indicator's unknown_as_case rule (e.g. eclampsia checked).")

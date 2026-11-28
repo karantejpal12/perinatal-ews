@@ -20,6 +20,13 @@ with the `unknown_as_case` column (`ingest-wonder --unknown-as-case-file`), a
 third variant is added: those births are counted as cases, and the remaining
 unknowns stay out of the denominator. Its columns end in `_as_case`;
 `changed_as_case` compares it with the default. Other indicators get no value.
+
+Counting unknowns as births without the outcome lowers the rate, so it cannot
+reveal a rise hidden by cases going unrecorded. The upper-bound variant
+counts every birth with the item unknown as a case (columns ending in
+`_upper`; `changed_upper` compares it with the default). It is an extreme
+bound, not a plausible estimate: where many births are unknown it raises the
+rate a lot, so read it as "could the alert depend on unrecorded cases?".
 """
 from __future__ import annotations
 
@@ -39,6 +46,22 @@ def unknown_in_denominator(tidy: pd.DataFrame) -> pd.DataFrame:
     unk = pd.to_numeric(out["unknown"], errors="coerce")
     out["denominator"] = out["denominator"] + unk
     out.loc[out["denominator"].isna(), "numerator"] = np.nan
+    return out
+
+
+def unknown_as_all_cases(tidy: pd.DataFrame) -> pd.DataFrame:
+    """Copy of `tidy` with every birth of unknown status counted as a case (upper bound).
+
+    Unknowns are added to both numerator and denominator; a missing
+    (suppressed) unknown count makes the row unusable, as in
+    `unknown_in_denominator`.
+    """
+    if "unknown" not in tidy.columns:
+        raise ValueError("tidy table has no 'unknown' column; ingest with ingest-wonder (default settings)")
+    out = tidy.copy()
+    unk = pd.to_numeric(out["unknown"], errors="coerce")
+    out["numerator"] = out["numerator"] + unk
+    out["denominator"] = out["denominator"] + unk
     return out
 
 
@@ -74,7 +97,9 @@ def unknown_sensitivity(
     Returns one row per area, indicator and subgroup with the target-year
     unknown share, the rate, z and level under each choice
     (`*_excluded`, `*_included`), `changed` (the level differs) and
-    `change` (e.g. "alert -> watch"). Rows that changed come first.
+    `change` (e.g. "alert -> watch"), and the same under the upper bound
+    (`*_upper`, `changed_upper`, `change_upper`). Rows that changed under
+    any variant come first.
     """
     target_year = int(target_year or tidy["year"].max())
     base = detect(tidy, config, target_year=target_year, subgroups=subgroups)
@@ -83,7 +108,8 @@ def unknown_sensitivity(
     if base.empty:
         return pd.DataFrame(columns=KEYS + ["geo_name", "state", "year", "unknown", "unknown_share",
                                             "unknown_missing"] + [f"{c}_{s}" for s in ("excluded", "included")
-                                                                  for c in cols] + ["changed", "change"])
+                                                                  for c in cols] + ["changed", "change"]
+                            + [f"{c}_upper" for c in cols] + ["changed_upper", "change_upper"])
     out = base[KEYS + ["geo_name", "state", "year"] + cols].merge(
         alt[KEYS + cols], on=KEYS, how="left", suffixes=("_excluded", "_included"))
 
@@ -105,6 +131,15 @@ def unknown_sensitivity(
     order = (KEYS + ["geo_name", "state", "year", "unknown", "unknown_share", "unknown_missing"]
              + [f"{c}_{s}" for s in ("excluded", "included") for c in cols] + ["changed", "change"])
 
+    up = detect(unknown_as_all_cases(tidy), config, target_year=target_year, subgroups=subgroups)
+    out = out.merge(up[KEYS + cols].rename(columns={c: f"{c}_upper" for c in cols}), on=KEYS, how="left")
+    lvl_up = out["level_upper"].astype(object)
+    out["changed_upper"] = lvl_up.astype(str) != out["level_excluded"].astype(str)
+    out["change_upper"] = np.where(out["changed_upper"],
+                                   out["level_excluded"].astype(str) + " -> " + lvl_up.astype(str), "")
+    order += [f"{c}_upper" for c in cols] + ["changed_upper", "change_upper"]
+    out["_any"] = out["changed"] | out["changed_upper"]
+
     rules = rule_indicators(config)
     if "unknown_as_case" in tidy.columns and rules:
         alt2 = detect(unknown_as_cases(tidy, config), config, target_year=target_year, subgroups=subgroups)
@@ -118,9 +153,7 @@ def unknown_sensitivity(
         out["change_as_case"] = np.where(out["changed_as_case"], out["level_excluded"].astype(str) + " -> "
                                          + lvl.astype(str), "")
         order += ["unknown_as_case"] + [f"{c}_as_case" for c in cols] + ["changed_as_case", "change_as_case"]
-        out["_any"] = out["changed"] | out["changed_as_case"]
-    else:
-        out["_any"] = out["changed"]
+        out["_any"] = out["_any"] | out["changed_as_case"]
     out = out.sort_values(["_any", "changed", "level_excluded", "indicator", "subgroup", "geo_id"],
                           ascending=[False, False, True, True, True, True])
     return out[order].reset_index(drop=True)
