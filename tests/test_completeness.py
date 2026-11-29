@@ -15,7 +15,7 @@ import pytest
 from perinatal_ews import config as cfgmod
 from perinatal_ews import synthetic
 from perinatal_ews.detect import detect
-from perinatal_ews.missing import unknown_sensitivity
+from perinatal_ews.missing import drift_completeness, unknown_sensitivity
 from perinatal_ews.schema import TOTAL_SUBGROUP
 
 YEAR = 2024
@@ -160,3 +160,41 @@ def test_drop_of_cases_in_large_counties_creates_alerts_elsewhere(cfg, demo, bas
     sens = unknown_sensitivity(t, cfg)
     sens = sens[sens["subgroup"] == TOTAL_SUBGROUP].set_index(["geo_id", "indicator"])
     assert all(sens.at[k, "level_included"] == "alert" for k in new)  # not revealed: their own data are complete
+
+
+def test_drift_completeness_matches_detection_and_finds_the_thinned_counties(cfg, demo, unchanged_by_size):
+    """The drift recomputed without the 10 thinned counties is back near the drift with complete data."""
+    thinned = unchanged_by_size[:10]
+    t = synthetic.drop_completeness(demo[0], thinned, [YEAR], 0.2, case_relative_chance=2.5)
+    dc = drift_completeness(t, cfg).set_index("indicator")
+    drift = detect(t, cfg).groupby("indicator")["peer_drift"].first()
+    base_drift = detect(demo[0], cfg).groupby("indicator")["peer_drift"].first()
+    assert np.allclose(dc["peer_drift"], drift.reindex(dc.index))  # same drift as detection
+    assert (dc["areas_changed"] == 10).all()
+    assert all(set(ids.split(";")) == set(thinned) for ids in dc["changed_geo_ids"])
+    assert dc["births_share_changed"].between(0.2, 0.35).all()
+    assert (dc["drift_change"] < 0).all()  # cases went missing: the drift fell
+    # Without them the drift is much closer to the drift on complete data.
+    assert ((dc["peer_drift_without"] - base_drift.reindex(dc.index)).abs()
+            < (dc["peer_drift"] - base_drift.reindex(dc.index)).abs() / 3).all()
+
+
+def test_drift_completeness_with_complete_data_and_options(cfg, demo):
+    t = synthetic.drop_completeness(demo[0], [], [YEAR], 0.0)
+    dc = drift_completeness(t, cfg).set_index("indicator")
+    base_drift = detect(demo[0], cfg).groupby("indicator")["peer_drift"].first()
+    assert (dc["areas_changed"] == 0).all() and (dc["drift_change"] == 0).all()
+    assert np.allclose(dc["peer_drift"], base_drift.reindex(dc.index))
+    # A missing unknown count is not a change; it is counted separately.
+    geo = t["geo_id"].iloc[0]
+    t2 = t.copy()
+    t2.loc[(t2["geo_id"] == geo) & (t2["year"] == YEAR), "unknown"] = np.nan
+    dc2 = drift_completeness(t2, cfg)
+    assert (dc2["areas_changed"] == 0).all() and (dc2["areas_unknown_missing"] == 1).all()
+    # Without the reference-trend adjustment there is no drift to depend on.
+    off = {**cfg, "detection": {**cfg["detection"], "adjust_for_reference_trend": False}}
+    dc3 = drift_completeness(synthetic.drop_completeness(demo[0], [geo], [YEAR], 0.5), off)
+    assert (dc3["peer_drift"] == 1).all() and (dc3["peer_drift_without"] == 1).all()
+    assert (dc3["areas_changed"] == 1).all()
+    with pytest.raises(ValueError):
+        drift_completeness(demo[0], cfg)

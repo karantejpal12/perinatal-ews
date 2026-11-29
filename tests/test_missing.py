@@ -111,9 +111,13 @@ def test_run_writes_sensitivity_file_only_with_unknown_column(tmp_path, tidy):
     main(["run", "--input", str(f), "--out", str(tmp_path / "a")])
     out = pd.read_csv(tmp_path / "a" / "unknown_sensitivity.csv")
     assert {"level_excluded", "level_included", "changed", "level_upper", "changed_upper"} <= set(out.columns)
+    dc = pd.read_csv(tmp_path / "a" / "drift_completeness.csv")
+    assert {"peer_drift", "peer_drift_without", "drift_change", "areas_changed"} <= set(dc.columns)
+    assert set(dc["indicator"]) == set(tidy["indicator"])
     tidy.drop(columns="unknown").to_csv(f, index=False)
     main(["run", "--input", str(f), "--out", str(tmp_path / "b")])
     assert not (tmp_path / "b" / "unknown_sensitivity.csv").exists()
+    assert not (tmp_path / "b" / "drift_completeness.csv").exists()
 
 
 def test_to_state_sums_unknown_and_keeps_missing_missing(tidy):

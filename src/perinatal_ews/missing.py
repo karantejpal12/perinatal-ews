@@ -27,6 +27,13 @@ counts every birth with the item unknown as a case (columns ending in
 `_upper`; `changed_upper` compares it with the default). It is an extreme
 bound, not a plausible estimate: where many births are unknown it raises the
 rate a lot, so read it as "could the alert depend on unrecorded cases?".
+
+`drift_completeness` covers what the per-area variants cannot: with the
+reference-trend adjustment, every area's expected rate moves with the rate of
+all areas (`peer_drift`), so a fall in completeness in a few large areas can
+create flags in areas whose own data are complete. For each indicator it
+recomputes the drift without the areas whose unknown share changed, and
+reports how far the drift moves. It does not change detection.
 """
 from __future__ import annotations
 
@@ -34,6 +41,7 @@ import numpy as np
 import pandas as pd
 
 from .detect import LEVELS, detect
+from .schema import TOTAL_SUBGROUP
 
 KEYS = ["indicator", "subgroup", "geo_id"]
 
@@ -157,3 +165,74 @@ def unknown_sensitivity(
     out = out.sort_values(["_any", "changed", "level_excluded", "indicator", "subgroup", "geo_id"],
                           ascending=[False, False, True, True, True, True])
     return out[order].reset_index(drop=True)
+
+
+def _drift(base: pd.DataFrame, tgt: pd.DataFrame, baseline_years: int, adjust: bool) -> float:
+    """Reference-trend drift as in `detect._score_year`: rate of all areas now / in the baseline."""
+    base = base.dropna(subset=["numerator", "denominator"])
+    counts = base.groupby("geo_id").agg(num=("numerator", "sum"), den=("denominator", "sum"),
+                                        n_years=("year", "nunique"))
+    counts = counts[counts["n_years"] >= max(2, baseline_years - 1)]
+    tgt = tgt.dropna(subset=["numerator", "denominator"])
+    ref_base = counts["num"].sum() / counts["den"].sum() if len(counts) else np.nan
+    ref_tgt = tgt["numerator"].sum() / tgt["denominator"].sum() if len(tgt) else np.nan
+    return float(ref_tgt / ref_base) if (adjust and ref_base > 0 and np.isfinite(ref_tgt)) else 1.0
+
+
+def drift_completeness(
+    tidy: pd.DataFrame,
+    config: dict,
+    target_year: int | None = None,
+    min_share_change: float = 0.02,
+    subgroup: str = TOTAL_SUBGROUP,
+) -> pd.DataFrame:
+    """How much each indicator's reference-trend drift depends on areas whose completeness changed.
+
+    An area's completeness changed when its share of births with the item
+    unknown in the target year differs from its share over detection's
+    baseline years (same years, same guard) by at least `min_share_change`
+    (0.02 = 2 percentage points), in either direction. Areas whose unknown
+    count is missing in the target year or every baseline year are not
+    counted as changed (`areas_unknown_missing`).
+
+    Returns one row per indicator: `peer_drift` (as in detection),
+    `peer_drift_without` (recomputed leaving out the changed areas, in the
+    baseline and the target year), `drift_change` (with minus without),
+    `areas`, `areas_changed`, `births_share_changed` (their share of
+    target-year births), `areas_unknown_missing` and `changed_geo_ids`.
+    With `adjust_for_reference_trend: false` both drifts are 1.
+    """
+    if "unknown" not in tidy.columns:
+        raise ValueError("tidy table has no 'unknown' column; ingest with ingest-wonder (default settings)")
+    det = config["detection"]
+    target_year = int(target_year or tidy["year"].max())
+    baseline_years, guard = det["baseline_years"], det.get("guard_years", 1)
+    adjust = bool(det["adjust_for_reference_trend"])
+    last = target_year - guard
+    years = list(range(last - baseline_years, last))
+    rows = []
+    sub = tidy[tidy["subgroup"] == subgroup].copy()
+    sub["unknown"] = pd.to_numeric(sub["unknown"], errors="coerce")
+    for indicator, df in sub.groupby("indicator"):
+        base = df[df["year"].isin(years)]
+        tgt = df[df["year"] == target_year].dropna(subset=["numerator", "denominator"]).set_index("geo_id")
+        b = base.dropna(subset=["numerator", "denominator", "unknown"]).groupby("geo_id")[["denominator", "unknown"]].sum()
+        share_base = b["unknown"] / (b["denominator"] + b["unknown"])
+        share_tgt = tgt["unknown"] / (tgt["denominator"] + tgt["unknown"])
+        diff = (share_tgt - share_base.reindex(share_tgt.index)).astype(float)
+        changed = sorted(diff.index[diff.abs() >= min_share_change - 1e-12])
+        births = tgt["denominator"].sum()
+        drift = _drift(base, tgt.reset_index(), baseline_years, adjust)
+        without = _drift(base[~base["geo_id"].isin(changed)], tgt.drop(index=changed).reset_index(),
+                         baseline_years, adjust)
+        rows.append({
+            "indicator": indicator, "subgroup": subgroup, "year": target_year,
+            "peer_drift": drift, "peer_drift_without": without, "drift_change": drift - without,
+            "areas": len(tgt), "areas_changed": len(changed),
+            "births_share_changed": float(tgt.loc[changed, "denominator"].sum() / births) if births else np.nan,
+            "areas_unknown_missing": int(diff.isna().sum()),
+            "changed_geo_ids": ";".join(map(str, changed)),
+        })
+    cols = ["indicator", "subgroup", "year", "peer_drift", "peer_drift_without", "drift_change", "areas",
+            "areas_changed", "births_share_changed", "areas_unknown_missing", "changed_geo_ids"]
+    return pd.DataFrame(rows, columns=cols)

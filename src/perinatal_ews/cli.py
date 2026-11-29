@@ -51,6 +51,13 @@ def _run(tidy: pd.DataFrame, cfg: dict, out: Path, year: int | None, truth: pd.D
         if "changed_as_case" in sens.columns:
             print(f"  {int(sens['changed_as_case'].sum())} flags change when births with the item unknown are "
                   f"counted as cases under the indicator's unknown_as_case rule (e.g. eclampsia checked).")
+        from .missing import drift_completeness
+        dc = drift_completeness(tidy, cfg, target_year=year)
+        dc.to_csv(out / "drift_completeness.csv", index=False)
+        moved = dc.loc[dc["drift_change"].abs() >= 0.01, "indicator"].tolist()
+        print(f"Reference-trend drift without areas whose unknown share changed by 2+ points: "
+              f"{', '.join(moved) + ' moved by 1% or more' if moved else 'no indicator moved by 1% or more'} "
+              f"(drift_completeness.csv).")
     if subgroups:
         subgroup_gaps(tidy, cfg, year).to_csv(out / "subgroup_gaps.csv", index=False)
     data_quality(tidy, year).to_csv(out / "data_quality.csv", index=False)
