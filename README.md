@@ -171,7 +171,7 @@ Design, guardrails and tests: [docs/ai_assistant.md](docs/ai_assistant.md). `nod
 
 ## How detection works
 
-See [docs/methodology.md](docs/methodology.md) for the full method, [docs/indicators.md](docs/indicators.md) for the indicator definitions, [docs/interpreting_flags.md](docs/interpreting_flags.md) for how to read a flag and [docs/validation.md](docs/validation.md) for every evaluation in one place. In short:
+See [docs/methodology.md](docs/methodology.md) for the full method, [docs/indicators.md](docs/indicators.md) for the indicator definitions, [docs/data_dictionary.md](docs/data_dictionary.md) for the columns of each results file, [docs/interpreting_flags.md](docs/interpreting_flags.md) for how to read a flag and [docs/validation.md](docs/validation.md) for every evaluation in one place. In short:
 
 1. Each county's baseline is its pooled rate over 3 years, skipping the year just before the target so a change that started then is not absorbed into "normal".
 2. Baselines are shrunk toward the all-county rate using an empirical-Bayes beta prior, so small counties are not judged on noise.

@@ -93,7 +93,10 @@ Common maternal and child health measures beyond the current four. Most are shar
 
 ## Documentation
 
-- [ ] Data dictionary for every published results file: columns, units and meaning.
+- [x] Data dictionary, part 1: columns, units and meaning of the main detection files (`detections.csv`, `persistent_burden.csv`, `data_quality.csv`, `data_anomalies.csv`, `distribution_drift.csv`, `backtest.csv`) in [data_dictionary.md](data_dictionary.md); `tests/test_data_dictionary.py` checks the page against the published files and against the columns the code writes. (2026-11-30)
+- [ ] Data dictionary, part 2: the forecast files in `results/2024/` (`forecast_*.csv`).
+- [ ] Data dictionary, part 3: county context, typology and need-versus-access files (`context_benchmark*.csv`, `county_typology.csv`, `typology_*.csv`, `need_access.csv`), and `state_patterns.csv` and `subgroup_gaps.csv`.
+- [ ] Data dictionary, part 4: the year-so-far files in `results/latest/` (`state_detections_*.csv`, `state_race_ytd.csv`, `outlook.csv`) and the files written only with unknown counts (`unknown_sensitivity.csv`, `drift_completeness.csv`).
 - [x] Indicator definitions: the birth-certificate items and NCHS definitions behind each of the four indicators, how missing values are handled (for example, how the month prenatal care began is set when dates are missing), and known comparability issues across states and years: [indicators.md](indicators.md). (2026-10-29)
 - [ ] Check the CDC WONDER label for birth weight not stated ("Not Stated" in the documentation, "Unknown or Not Stated" in the config) in a fresh export, so that such births are left out of the low-birth-weight denominator as intended (needs data).
 - [x] "Interpreting a flag" guide for health department staff: what an alert does and does not mean, and suggested follow-up checks (local data quality, several years of trend, access to care and social factors): [interpreting_flags.md](interpreting_flags.md). (2026-10-29)
