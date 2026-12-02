@@ -7,6 +7,9 @@ import pandas as pd
 from .indicators import compute_rates
 from .schema import TOTAL_SUBGROUP
 
+GAP_COLUMNS = ["indicator", "geo_id", "geo_name", "state", "highest_subgroup", "lowest_subgroup",
+               "highest_rate", "lowest_rate", "rate_ratio", "rate_difference", "peer_rate_ratio", "year"]
+
 
 def subgroup_gaps(tidy: pd.DataFrame, config: dict, year: int | None = None) -> pd.DataFrame:
     """For each county and indicator, compare the highest- and lowest-rate reliable subgroups.
@@ -17,8 +20,8 @@ def subgroup_gaps(tidy: pd.DataFrame, config: dict, year: int | None = None) -> 
     year = int(year or tidy["year"].max())
     d = compute_rates(tidy[(tidy["year"] == year) & (tidy["subgroup"] != TOTAL_SUBGROUP)], config)
     d = d[d["reliable"]]
-    if d.empty:
-        return pd.DataFrame()
+    if d.empty:  # keep the columns, so the file written still has its header
+        return pd.DataFrame(columns=GAP_COLUMNS)
 
     def gap(g: pd.DataFrame) -> pd.Series:
         if len(g) < 2:
@@ -30,6 +33,8 @@ def subgroup_gaps(tidy: pd.DataFrame, config: dict, year: int | None = None) -> 
 
     out = d.groupby(["indicator", "geo_id", "geo_name", "state"]).apply(gap, include_groups=False).reset_index()
     out = out.dropna(subset=["highest_rate"])
+    if out.empty:  # no county has two reliable subgroups
+        return pd.DataFrame(columns=GAP_COLUMNS)
     out["rate_ratio"] = out["highest_rate"] / out["lowest_rate"]
     out["rate_difference"] = out["highest_rate"] - out["lowest_rate"]
 

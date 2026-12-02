@@ -9,7 +9,7 @@ Conventions used throughout:
 - An empty cell means the value could not be computed (for example, a suppressed count). It is never a zero.
 - `indicator` is the key of an indicator defined in [indicators.md](indicators.md) and the configuration (for example `preterm_birth`). `subgroup` is `All` for the county total, or a group such as `Medicaid` or `Private insurance` (the source of payment for the delivery).
 
-This page covers the main detection files and the [forecast files](#forecast-files) in `results/2024/`, written by `perinatal-ews run`. The other results files (county context, typology, state results by race, the year-so-far files in `results/latest/` and the map files) are still to be documented; see the [roadmap](ROADMAP.md). The JSON files read by the explorer are described by their schemas (for example [explorer.schema.json](explorer.schema.json)).
+This page covers the files in `results/2024/` written by `perinatal-ews run`: the main detection files, the [forecast files](#forecast-files), the [state and subgroup files](#state-and-subgroup-files) and the [county context files](#county-context-files) (context-adjusted comparison, county types and the need-and-access list). The year-so-far files in `results/latest/` and the pooled state results in `results/2024/state_race/` and `state_groups/` are still to be documented; see the [roadmap](ROADMAP.md). The JSON files read by the explorer are described by their schemas (for example [explorer.schema.json](explorer.schema.json)).
 
 ## `detections.csv`
 
@@ -280,3 +280,153 @@ Whether the features in the year being scored look like those the model was trai
 | `feature` | text | Feature name. |
 | `psi` | index | Population stability index between the training rows (every year with a known outcome) and the rows scored, using ten bins set by the training deciles. Empty when either has fewer than ten values. |
 | `status` | text | `stable` (PSI below 0.10), `moderate shift` (0.10 to 0.25), `major shift` (0.25 or more), or `too few values` when the index could not be computed. |
+
+## State and subgroup files
+
+Two more files in `results/2024/` are written by every `perinatal-ews run`: `state_patterns.csv` from the change alerts, and `subgroup_gaps.csv` when the input has subgroups. When nothing qualifies, each is written with its header row and no data rows.
+
+## `state_patterns.csv`
+
+States where many counties are flagged for the same indicator at once, which points to a state-wide change (in coverage, policy or practice, or in how the state records the birth-certificate item) rather than local ones; see [interpreting flags](interpreting_flags.md). One row per indicator and state with at least 3 scored counties of which at least 40% are flagged (`watch` or `alert`, county totals only). Rows are sorted by `share_flagged`, then `flagged`, highest first.
+
+| Column | Units | Meaning |
+|---|---|---|
+| `indicator` | text | Indicator key. |
+| `state` | text | State postal code. |
+| `counties` | count | The state's counties scored for the indicator (level other than `insufficient data`). |
+| `flagged` | count | Of those, counties at level `watch` or `alert`. |
+| `alerts` | count | Of those, counties at level `alert`. |
+| `share_flagged` | proportion | `flagged` ÷ `counties`. |
+| `state_rate_baseline` | proportion | Rate pooled over the state's identified counties in the detection baseline years (2020–2022 for 2024). Counties too small to be identified in the data are not included. |
+| `state_rate_current` | proportion | The same, in the target year. |
+| `national_rate_baseline` | proportion | Rate pooled over all identified counties in the baseline years. |
+| `national_rate_current` | proportion | The same, in the target year. |
+| `state_change_vs_national` | ratio | (`state_rate_current` ÷ `state_rate_baseline`) ÷ (`national_rate_current` ÷ `national_rate_baseline`): how much more the state's counties moved than all counties. 1.20 means a 20% larger relative change. |
+| `year` | year | Target year. |
+
+## `subgroup_gaps.csv`
+
+Within-county gaps between subgroups (the source of payment for the delivery) in the target year: for each county and indicator, the subgroups with the highest and lowest rate, among subgroups whose rate rests on at least 20 events and is not suppressed. Counties with fewer than two such subgroups are left out. A gap describes the county's births, not a change; it is not an alert. Rows are sorted by indicator, then `rate_ratio`, highest first.
+
+| Column | Units | Meaning |
+|---|---|---|
+| `indicator` | text | Indicator key. |
+| `geo_id` | text | County FIPS code. |
+| `geo_name` | text | County name. |
+| `state` | text | State postal code. |
+| `highest_subgroup` | text | Subgroup with the highest rate. |
+| `lowest_subgroup` | text | Subgroup with the lowest rate. |
+| `highest_rate` | proportion | Rate in `highest_subgroup`. |
+| `lowest_rate` | proportion | Rate in `lowest_subgroup`. |
+| `rate_ratio` | ratio | `highest_rate` ÷ `lowest_rate`. |
+| `rate_difference` | proportion | `highest_rate` − `lowest_rate` (0.02 is 2 percentage points). |
+| `peer_rate_ratio` | ratio | The same ratio for all counties in the file pooled by subgroup (highest subgroup rate ÷ lowest), so a county's gap can be read against the usual gap. Same on every row of an indicator. |
+| `year` | year | Target year. |
+
+## County context files
+
+Written by `perinatal-ews run --context data/context/county_context.csv`, which adds county health, social, overdose and access measures ([county context](county_context.md)). The context-adjusted comparison and the need-and-access list are described there; the county types in [machine learning methods](ml_methods.md#county-types-clustering). Context column names (`bphigh`, `acs_pov150`, `overdose_rate_2024` and so on) are those of `county_context.csv`, listed in [county context](county_context.md#data).
+
+## `context_benchmark.csv`
+
+Compared with similar counties: one row per indicator and county, comparing the county's pooled rate over the last three years (2022–2024) with the rate a model predicts from its context alone. Only counties with a count in all three years and at least 20 events are included, and only indicators with at least 50 such counties. Predictions are out-of-fold (5-fold cross-validation), so no county is compared with a model that saw it.
+
+| Column | Units | Meaning |
+|---|---|---|
+| `indicator` | text | Indicator key. |
+| `geo_id` | text | County FIPS code. |
+| `geo_name` | text | County name. |
+| `state` | text | State postal code. |
+| `numerator` | births | Births with the outcome, summed over the pooled years. |
+| `denominator` | births | Births with a known value for the item, summed over the pooled years. |
+| `n_years` | years | Years pooled (always 3). |
+| `observed_rate` | proportion | `numerator` ÷ `denominator`. |
+| `context_expected_rate` | proportion | Rate predicted from the county's context by the gradient-boosted model. |
+| `similar_range_low` | proportion | Lower end of the 90% range for counties like this one (cross-conformal prediction): a county that behaved like similar counties would fall inside the range 90% of the time. |
+| `similar_range_high` | proportion | Upper end of that range. |
+| `ratio_to_similar` | ratio | `observed_rate` ÷ `context_expected_rate`. |
+| `z_vs_similar` | standard deviations | (Observed − expected events) ÷ the standard deviation from binomial noise plus the spread the model does not explain. |
+| `compared_with_similar` | text | `higher than similar counties` (rate above the range), `lower than similar counties` (below it) or `in line with similar counties`. |
+
+## `context_benchmark_quality.csv`
+
+How well context predicts each indicator's county rates, and whether the ranges have the coverage they claim. One row per indicator in `context_benchmark.csv`.
+
+| Column | Units | Meaning |
+|---|---|---|
+| `indicator` | text | Indicator key. |
+| `counties` | count | Counties compared. |
+| `years_pooled` | text | First and last year pooled, as `2022-2024`. |
+| `r2_context_model` | proportion | Cross-validated R² of the context model (log-odds, weighted by births). Can be below 0 when the model predicts worse than the overall mean. |
+| `r2_state_average` | proportion | The same for a baseline that predicts each county by the births-weighted average of its state's other counties. |
+| `interval_target_coverage` | proportion | Coverage the ranges aim for (0.9). |
+| `interval_empirical_coverage` | proportion | Share of counties whose rate falls inside their range. |
+
+## `county_typology.csv`
+
+County types (k-means clustering on recent outcome levels, size and context): one row per county.
+
+| Column | Units | Meaning |
+|---|---|---|
+| `geo_id` | text | County FIPS code. |
+| `type` | number | Type number, 1 for the largest type. |
+| `type_description` | text | The type's description, from the features on which its average differs most from all counties (see `typology_summary.csv`). |
+| `typicality` | proportion | 1 − the percentile rank of the county's distance to its type's centre among all counties: near 1 for a county close to its type's centre, near 0 for one far from it. |
+
+## `typology_summary.csv`
+
+One row per county type.
+
+| Column | Units | Meaning |
+|---|---|---|
+| `type` | number | Type number. |
+| `counties` | count | Counties of this type. |
+| `description` | text | Up to three features on which the type is higher than all counties (mean of at least 0.4 standard deviations) and up to two on which it is lower, or `Close to average on most measures`. |
+
+## `typology_profiles.csv`
+
+Each type's average on every clustering feature. One row per type and feature.
+
+| Column | Units | Meaning |
+|---|---|---|
+| `type` | number | Type number. |
+| `feature` | text | Feature name: `level_<indicator>` (the indicator's 2022–2024 rate, log-odds), `log_births` (log of mean yearly births), a context column, or `treatment_access` (log of 1 + MOUD facilities for pregnant patients that accept Medicaid per 1,000 births). The overdose rate is log-transformed. |
+| `label` | text | Plain-language name of the feature. |
+| `mean_z` | standard deviations | The type's mean of the feature after standardising (centred on the all-county median, divided by the standard deviation, clipped at ±4). |
+
+## `typology_quality.json`
+
+How the number of types was chosen and how stable the types are. A JSON object with these keys:
+
+| Key | Units | Meaning |
+|---|---|---|
+| `k` | count | Number of types, the k with the best mean silhouette among 4 to 8. |
+| `silhouette` | index | Mean silhouette score at `k`, from −1 to 1; higher means better-separated types. |
+| `bootstrap_ari_median` | index | Median adjusted Rand index between the full-data types and types fitted on 50 bootstrap resamples; above about 0.6 indicates reasonably stable types. |
+| `bootstrap_ari_p10` | index | 10th percentile of the same. |
+| `features` | list | The features used, as in `typology_profiles.csv`. Features missing for more than 20% of counties are left out. |
+| `k_search` | list | `{"k", "silhouette"}` for each k tried. |
+
+## `need_access.csv`
+
+Need and access review list: counties with a perinatal signal and at least one context concern (high overdose burden, thin perinatal treatment access, thin delivery capacity). One row per listed county, `high` priority first, then by `overdose_rate`, highest first. It is a list for programme planning, not a ranking of need. The cut-offs are quartiles (tenths for delivery capacity) of the scored counties, so they change with the data; the values used are in `thresholds`.
+
+| Column | Units | Meaning |
+|---|---|---|
+| `geo_id` | text | County FIPS code. |
+| `geo_name` | text | County name. |
+| `state` | text | State postal code. |
+| `births` | births | The county's births in the target year (the largest denominator among the four core indicators). |
+| `priority` | text | `high` when the county has a signal, a high overdose burden and thin treatment access; otherwise `review`. |
+| `perinatal_signals` | text | The county's change alerts, as `indicator (level)` or `indicator (level, subgroup)`, separated by `; `. Empty when the county is listed for its forecast risk only. |
+| `forecast_signals` | text | Indicators with a next-year forecast risk of 30% or more, as `indicator next-year risk NN%`. Empty when none (or when the run had no forecast). |
+| `context_reasons` | text | The context concerns that apply, in words. |
+| `overdose_rate` | per 100,000 residents | Drug overdose death rate in the latest year available in the context file. Empty when suppressed (1–9 deaths). |
+| `preg_moud_medicaid_facilities` | count | Facilities offering medication for opioid use disorder that accept Medicaid and have a programme for pregnant or postpartum patients. |
+| `preg_moud_per_1k_births` | per 1,000 births | `preg_moud_medicaid_facilities` ÷ (`births` ÷ 1,000). |
+| `ld_hospitals` | count | Hospitals in the county reporting labour and delivery care to CMS. |
+| `births_per_ld_hospital` | births | `births` ÷ `ld_hospitals`. Empty when the county has no such hospital. |
+| `high_overdose_burden` | true/false | `overdose_rate` in the top quarter of scored counties. |
+| `thin_treatment_access` | true/false | No such facility, or `preg_moud_per_1k_births` in the bottom quarter. |
+| `thin_delivery_capacity` | true/false | No labour and delivery hospital in the county, or `births_per_ld_hospital` in the top tenth. |
+| `thresholds` | text | The three cut-offs used in this run. Same on every row. |

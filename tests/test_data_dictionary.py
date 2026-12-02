@@ -4,6 +4,7 @@ Each `## \`file.csv\`` section's table lists the file's columns in order; a chan
 file's columns, or a column added to or dropped from the page, fails here.
 """
 
+import json
 import re
 from pathlib import Path
 
@@ -12,7 +13,7 @@ import pandas as pd
 import pytest
 
 from perinatal_ews import config as cfgmod
-from perinatal_ews import anomaly, context, detect, forecast, monitor, persistent, synthetic
+from perinatal_ews import anomaly, context, detect, equity, forecast, monitor, persistent, synthetic, typology
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = (ROOT / "docs" / "data_dictionary.md").read_text()
@@ -30,12 +31,15 @@ def documented() -> dict[str, list[str]]:
 
 DOCS = documented()
 FORECAST_TABLES = ("metrics", "folds", "by_size", "by_indicator", "calibration", "importance", "feature_drift")
+CONTEXT_FILES = ("context_benchmark.csv", "context_benchmark_quality.csv", "county_typology.csv",
+                 "typology_summary.csv", "typology_profiles.csv", "typology_quality.json", "need_access.csv")
 
 
 def test_page_documents_the_detection_files():
     assert {"detections.csv", "persistent_burden.csv", "data_quality.csv", "data_anomalies.csv",
             "distribution_drift.csv", "backtest.csv"} <= set(DOCS)
     assert {f"forecast_{n}.csv" for n in ("scores", *FORECAST_TABLES)} <= set(DOCS)
+    assert {"state_patterns.csv", "subgroup_gaps.csv", *CONTEXT_FILES} <= set(DOCS)
     for name, cols in DOCS.items():
         assert cols, f"{name}: no columns listed"
         assert len(cols) == len(set(cols)), f"{name}: a column is listed twice"
@@ -45,6 +49,10 @@ def test_page_documents_the_detection_files():
 def test_columns_match_published_file(name):
     path = RESULTS / name
     assert path.exists(), f"{name} is documented but not in results/2024"
+    if name.endswith(".json"):
+        header = list(json.loads(path.read_text()))
+        assert header == DOCS[name], f"{name}: keys {header} differ from the data dictionary"
+        return
     header = list(pd.read_csv(path, nrows=0).columns)
     assert header == DOCS[name], f"{name}: file columns {header} differ from the data dictionary"
 
@@ -61,7 +69,11 @@ def test_columns_match_what_the_code_writes():
         "distribution_drift.csv": monitor.distribution_drift(tidy, cfg, year),
         "backtest.csv": monitor.backtest(tidy, cfg),
         "data_anomalies.csv": anomaly.record_anomalies(tidy),
+        "subgroup_gaps.csv": equity.subgroup_gaps(tidy, cfg, year),
     }
+    res = produced["detections.csv"]
+    produced["state_patterns.csv"] = monitor.state_clusters(res, tidy, cfg, min_share=0.0)
+    assert len(produced["state_patterns.csv"]) and len(produced["subgroup_gaps.csv"])
     for name, frame in produced.items():
         assert list(frame.columns) == DOCS[name], name
 
@@ -94,3 +106,43 @@ def test_forecast_columns_match_what_the_code_writes():
             # The context model's own importance is then in `importance`; see the page.
             expected = [c for c in expected if c != "importance_context_model"]
         assert list(frame.columns) == expected, name
+
+
+def test_empty_state_and_subgroup_files_keep_their_columns():
+    """With nothing to report, the files are written with their header (a headerless CSV cannot be read back)."""
+    cfg = cfgmod.load_config()
+    tidy, _ = synthetic.generate(seed=1)
+    res = detect.detect(tidy, cfg)
+    empty = {
+        "no state reaches the share flagged": monitor.state_clusters(res, tidy, cfg, min_share=1.01),
+        "no detection scored": monitor.state_clusters(res.iloc[0:0], tidy, cfg),
+    }
+    for why, frame in empty.items():
+        assert frame.empty and list(frame.columns) == DOCS["state_patterns.csv"], why
+    totals = tidy[tidy["subgroup"] == "All"]
+    one_group = tidy[tidy["subgroup"].isin(["All", "Medicaid"])]
+    for frame in (equity.subgroup_gaps(totals, cfg), equity.subgroup_gaps(one_group, cfg)):
+        assert frame.empty and list(frame.columns) == DOCS["subgroup_gaps.csv"]
+
+
+def test_context_columns_match_what_the_code_writes():
+    """need_access, benchmark and county_typology with county context write the documented columns."""
+    cfg = cfgmod.load_config()
+    tidy, _ = synthetic.generate(seed=3)
+    tidy = tidy[tidy["subgroup"] == "All"]
+    ids = sorted(tidy["geo_id"].unique())
+    rng = np.random.default_rng(3)
+    ctx = _fictional_context(ids, seed=3)
+    for col in context.BENCHMARK_COLUMNS:
+        if col not in ctx:
+            ctx[col] = rng.normal(20, 5, len(ctx))
+    ctx["overdose_rate_2024"] = rng.gamma(4, 8, len(ctx))
+    res = detect.detect(tidy, cfg)
+    produced = {"need_access.csv": context.need_access(res, ctx)}
+    produced["context_benchmark.csv"], produced["context_benchmark_quality.csv"] = context.benchmark(tidy, ctx, cfg)
+    typ = typology.county_typology(tidy, ctx)
+    produced.update(zip(("county_typology.csv", "typology_summary.csv", "typology_profiles.csv"), typ[:3]))
+    for name, frame in produced.items():
+        assert len(frame), f"{name}: nothing produced on the synthetic data"
+        assert list(frame.columns) == DOCS[name], name
+    assert list(typ[3]) == DOCS["typology_quality.json"]

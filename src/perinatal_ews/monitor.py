@@ -115,6 +115,11 @@ def backtest(tidy: pd.DataFrame, config: dict, years: list[int] | None = None) -
     return pd.DataFrame(rows)
 
 
+STATE_PATTERN_COLUMNS = ["indicator", "state", "counties", "flagged", "alerts", "share_flagged",
+                         "state_rate_baseline", "state_rate_current", "national_rate_baseline",
+                         "national_rate_current", "state_change_vs_national", "year"]
+
+
 def state_clusters(detections: pd.DataFrame, tidy: pd.DataFrame, config: dict,
                    min_counties: int = 3, min_share: float = 0.4) -> pd.DataFrame:
     """Flag states where many counties are flagged for the same indicator at once.
@@ -126,8 +131,8 @@ def state_clusters(detections: pd.DataFrame, tidy: pd.DataFrame, config: dict,
     with the state vital records office before reading the county flags as local.
     """
     d = detections[(detections["subgroup"] == TOTAL_SUBGROUP) & (detections["level"] != "insufficient data")]
-    if d.empty:
-        return pd.DataFrame()
+    if d.empty:  # keep the columns, so the file written still has its header
+        return pd.DataFrame(columns=STATE_PATTERN_COLUMNS)
     year = int(d["year"].iloc[0])
     det = config["detection"]
     last = year - det.get("guard_years", 1)
@@ -139,8 +144,7 @@ def state_clusters(detections: pd.DataFrame, tidy: pd.DataFrame, config: dict,
     g["share_flagged"] = g["flagged"] / g["counties"]
     g = g[(g["counties"] >= min_counties) & (g["share_flagged"] >= min_share)]
     if g.empty:
-        return g.assign(state_rate_baseline=[], state_rate_current=[], national_rate_baseline=[],
-                        national_rate_current=[])
+        return pd.DataFrame(columns=STATE_PATTERN_COLUMNS)
 
     t = tidy[(tidy["subgroup"] == TOTAL_SUBGROUP)].dropna(subset=["numerator", "denominator"])
 
