@@ -18,6 +18,9 @@ from perinatal_ews import anomaly, context, detect, equity, forecast, monitor, p
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = (ROOT / "docs" / "data_dictionary.md").read_text()
 RESULTS = ROOT / "results" / "2024"
+LATEST = ROOT / "results" / "latest"
+LATEST_FILES = ("state_detections_ytd.csv", "state_detections_YYYY_provisional.csv", "state_race_ytd.csv",
+                "outlook.csv")
 
 
 def documented() -> dict[str, list[str]]:
@@ -40,15 +43,26 @@ def test_page_documents_the_detection_files():
             "distribution_drift.csv", "backtest.csv"} <= set(DOCS)
     assert {f"forecast_{n}.csv" for n in ("scores", *FORECAST_TABLES)} <= set(DOCS)
     assert {"state_patterns.csv", "subgroup_gaps.csv", *CONTEXT_FILES} <= set(DOCS)
+    assert set(LATEST_FILES) <= set(DOCS)
     for name, cols in DOCS.items():
         assert cols, f"{name}: no columns listed"
         assert len(cols) == len(set(cols)), f"{name}: a column is listed twice"
 
 
+def _published_path(name: str) -> Path:
+    if name not in LATEST_FILES:
+        return RESULTS / name
+    if "YYYY" in name:
+        found = sorted(LATEST.glob(name.replace("YYYY", "[0-9][0-9][0-9][0-9]")))
+        assert len(found) == 1, f"{name}: expected one such file in results/latest, found {found}"
+        return found[0]
+    return LATEST / name
+
+
 @pytest.mark.parametrize("name", sorted(DOCS))
 def test_columns_match_published_file(name):
-    path = RESULTS / name
-    assert path.exists(), f"{name} is documented but not in results/2024"
+    path = _published_path(name)
+    assert path.exists(), f"{name} is documented but not in {path.parent.relative_to(ROOT)}"
     if name.endswith(".json"):
         header = list(json.loads(path.read_text()))
         assert header == DOCS[name], f"{name}: keys {header} differ from the data dictionary"
@@ -146,3 +160,29 @@ def test_context_columns_match_what_the_code_writes():
         assert len(frame), f"{name}: nothing produced on the synthetic data"
         assert list(frame.columns) == DOCS[name], name
     assert list(typ[3]) == DOCS["typology_quality.json"]
+
+
+def test_year_so_far_columns_match_what_the_monthly_update_writes(tmp_path):
+    """run_latest and the outlook, on fictional monthly state counts, write the documented columns."""
+    from perinatal_ews import latest, outlook
+    from test_pipeline import _synthetic_state_feed
+
+    cfg = cfgmod.load_config()
+    prov, base = _synthetic_state_feed()
+    meta = {"ytd_year": 2026, "ytd_through_month": 8, "latest_month_available": "2026-08",
+            "provisional_years": [2025, 2026], "fetched_at": "2026-10-14"}
+    res = latest.run_latest(prov, base, meta, cfg, tmp_path)
+    written = sorted(f.name for f in tmp_path.glob("*.csv"))
+    assert written == ["state_detections_2025_provisional.csv", "state_detections_ytd.csv", "state_race_ytd.csv"]
+    for f in written:
+        doc = "state_detections_YYYY_provisional.csv" if "provisional" in f else f
+        assert list(pd.read_csv(tmp_path / f, nrows=0).columns) == DOCS[doc], f
+    assert len(res["race"]) and set(res["race"]["change"]) <= {"higher", "lower", "no clear change", "not compared"}
+
+    ytd = res["ytd_tidy"]
+    full, _ = latest.build_tidy(prov, base, 8, "full")
+    projected = outlook.outlook(ytd, full[full["year"] < 2026], cfg, 2026, [2024, 2025], n_draws=5)
+    complete = outlook.outlook(full[full["year"] <= 2025], full[full["year"] < 2025], cfg, 2025, [2024])
+    for frame in (projected, complete):
+        assert len(frame) and list(frame.columns) == DOCS["outlook.csv"]
+    assert set(complete["p_flag"]) <= {0.0, 1.0}

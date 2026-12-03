@@ -9,7 +9,7 @@ Conventions used throughout:
 - An empty cell means the value could not be computed (for example, a suppressed count). It is never a zero.
 - `indicator` is the key of an indicator defined in [indicators.md](indicators.md) and the configuration (for example `preterm_birth`). `subgroup` is `All` for the county total, or a group such as `Medicaid` or `Private insurance` (the source of payment for the delivery).
 
-This page covers the files in `results/2024/` written by `perinatal-ews run`: the main detection files, the [forecast files](#forecast-files), the [state and subgroup files](#state-and-subgroup-files) and the [county context files](#county-context-files) (context-adjusted comparison, county types and the need-and-access list). The year-so-far files in `results/latest/` and the pooled state results in `results/2024/state_race/` and `state_groups/` are still to be documented; see the [roadmap](ROADMAP.md). The JSON files read by the explorer are described by their schemas (for example [explorer.schema.json](explorer.schema.json)).
+This page covers the files in `results/2024/` written by `perinatal-ews run`: the main detection files, the [forecast files](#forecast-files), the [state and subgroup files](#state-and-subgroup-files) and the [county context files](#county-context-files) (context-adjusted comparison, county types and the need-and-access list), and the [year-so-far files](#year-so-far-files) in `results/latest/` written by the monthly state update. The files written only when the input has unknown counts (`unknown_sensitivity.csv`, `drift_completeness.csv`) and the pooled state results in `results/2024/state_race/` and `state_groups/` are still to be documented; see the [roadmap](ROADMAP.md). The JSON files read by the explorer are described by their schemas (for example [explorer.schema.json](explorer.schema.json)).
 
 ## `detections.csv`
 
@@ -430,3 +430,123 @@ Need and access review list: counties with a perinatal signal and at least one c
 | `thin_treatment_access` | true/false | No such facility, or `preg_moud_per_1k_births` in the bottom quarter. |
 | `thin_delivery_capacity` | true/false | No labour and delivery hospital in the county, or `births_per_ld_hospital` in the top tenth. |
 | `thresholds` | text | The three cut-offs used in this run. Same on every row. |
+
+## Year-so-far files
+
+Written to `results/latest/` by the monthly update (`scripts/update_latest.py`, see [UPDATING.md](UPDATING.md)) from CDC's provisional natality data, which are available by state only; a dated copy goes to `results/history/<YYYY-MM>/`. The method is in `perinatal_ews.latest` and `perinatal_ews.outlook`. In these files `geo_id` and `state` are both the state postal code and `geo_name` is the state name; there are no county rows. January to *m* is the window the update used (*m* is `ytd_through_month` in `latest_meta.json`; the latest month is left out when it looks incomplete). For an indicator that is a count per population (`model: count`), year-so-far denominators are person-time (the annual population × *m* ÷ 12), so its rates are per year; the four published indicators are shares of births.
+
+## `state_detections_ytd.csv`
+
+Change alerts for the current year so far, by state: January to *m* of the current year compared with January to *m* of the state's own baseline years, so seasonal patterns cancel out. The columns, the method and the sort order are those of `detections.csv` above, with these differences:
+
+| Column | Units | Meaning |
+|---|---|---|
+| `indicator` | text | Indicator key. |
+| `subgroup` | text | `All` (state totals only). |
+| `geo_id` | text | State postal code. |
+| `geo_name` | text | State name. |
+| `state` | text | State postal code. |
+| `year` | year | The current year, T. |
+| `observed` | births | Births with the outcome, January to *m* of year T (provisional). |
+| `births` | births | Births with a known value for the item, January to *m* of year T. |
+| `rate` | proportion | `observed` ÷ `births`. |
+| `baseline_rate` | proportion | The state's rate over January to *m* of years T−4 to T−2 pooled. Years up to 2022 come from final data, later years from the provisional database. |
+| `shrunk_baseline_rate` | proportion | `baseline_rate` after empirical-Bayes shrinkage toward the all-state baseline rate. |
+| `expected` | births | `births` × `expected_rate`. |
+| `expected_rate` | proportion | `shrunk_baseline_rate` × `peer_drift`. |
+| `relative_risk` | ratio | `observed` ÷ `expected` (O/E). |
+| `excess_cases` | births | `observed` − `expected`. |
+| `z` | standard deviations | As in `detections.csv`. |
+| `peer_rate` | proportion | All-state rate, January to *m* of year T. |
+| `peer_drift` | ratio | `peer_rate` ÷ the all-state baseline rate. |
+| `prior_strength` | births | Strength of the shrinkage prior across states, in pseudo-births. |
+| `extra_variance_tau2` | unitless | τ² across states, as in `detections.csv`. |
+| `z_prev_year` | standard deviations | `z` for January to *m* of year T−1. |
+| `apc` | percent per year | Annual percent change, from the January-to-*m* rates of every year up to T. For context only. |
+| `p_value` | probability | One-sided p-value for `z` in the direction of harm. |
+| `q_value` | probability | Benjamini–Hochberg q-value across states within each indicator. |
+| `level` | text | `alert`, `watch`, `stable` or `insufficient data`, with the thresholds of `detections.csv`. |
+| `sustained` | True/False | True when z ≥ 2 in the direction of harm for January to *m* of both T and T−1. |
+| `reliable` | True/False | True when `observed` is at least 20. |
+
+## `state_detections_YYYY_provisional.csv`
+
+The latest full year that has only provisional data (for example `state_detections_2025_provisional.csv`), scored as a whole year by state: January to December of year T against the whole of years T−4 to T−2. The columns are those of `state_detections_ytd.csv`, with full-year counts in place of January to *m*; `z_prev_year` and `apc` use full years too. The file is replaced, with the year in its name changed, once the next year becomes the latest full provisional year; it is not written when no such year exists.
+
+| Column | Units | Meaning |
+|---|---|---|
+| `indicator` | text | Indicator key. |
+| `subgroup` | text | `All`. |
+| `geo_id` | text | State postal code. |
+| `geo_name` | text | State name. |
+| `state` | text | State postal code. |
+| `year` | year | The full provisional year, T. |
+| `observed` | births | Births with the outcome in year T. |
+| `births` | births | Births with a known value for the item in year T. |
+| `rate` | proportion | `observed` ÷ `births`. |
+| `baseline_rate` | proportion | The state's rate over years T−4 to T−2 pooled. |
+| `shrunk_baseline_rate` | proportion | `baseline_rate` after shrinkage toward the all-state baseline rate. |
+| `expected` | births | `births` × `expected_rate`. |
+| `expected_rate` | proportion | `shrunk_baseline_rate` × `peer_drift`. |
+| `relative_risk` | ratio | O/E. |
+| `excess_cases` | births | `observed` − `expected`. |
+| `z` | standard deviations | As in `detections.csv`. |
+| `peer_rate` | proportion | All-state rate in year T. |
+| `peer_drift` | ratio | `peer_rate` ÷ the all-state baseline rate. |
+| `prior_strength` | births | Strength of the shrinkage prior across states. |
+| `extra_variance_tau2` | unitless | τ² across states. |
+| `z_prev_year` | standard deviations | `z` for year T−1. |
+| `apc` | percent per year | Annual percent change over every year up to T. |
+| `p_value` | probability | One-sided p-value. |
+| `q_value` | probability | q-value across states within each indicator. |
+| `level` | text | `alert`, `watch`, `stable` or `insufficient data`. |
+| `sustained` | True/False | z ≥ 2 in the direction of harm in both T and T−1. |
+| `reliable` | True/False | `observed` is at least 20. |
+
+## `state_race_ytd.csv`
+
+The current year so far by mother's race, for each state and indicator: January to *m* of the current year compared with the same months of the three previous years combined. Groups are CDC WONDER's single-race groups and the combined groups (for example `Asian (combined)`), which are summed year by year from their members and are missing for a year in which any member is suppressed; small groups are reported through a combined group, as in [small numbers](small_numbers.md). One row per state, indicator and group (the state total is in `state_detections_ytd.csv`). This is a comparison with recent years, not a change alert; it has no expected rate or false-discovery control.
+
+| Column | Units | Meaning |
+|---|---|---|
+| `geo_id` | text | State postal code. |
+| `geo_name` | text | State name. |
+| `state` | text | State postal code. |
+| `year` | year | The current year. |
+| `indicator` | text | Indicator key. |
+| `subgroup` | text | Mother's race group. |
+| `numerator` | births | Births with the outcome, January to *m* of the current year. Empty when suppressed (CDC WONDER suppresses counts of 1–9) or missing. |
+| `denominator` | births | Births with a known value for the item, January to *m*. |
+| `ref_num` | births | Births with the outcome in the same months of the three previous years, summed. Empty unless all three years have a count. |
+| `ref_den` | births | The matching births, summed; empty as for `ref_num`. |
+| `ref_years` | count | Previous years with a row for the group (3 when complete). Empty when there is none. |
+| `rate` | proportion | `numerator` ÷ `denominator`. |
+| `ci_low` | proportion | Lower end of the 95% Wilson interval for `rate` (exact Poisson interval for counts per population). |
+| `ci_high` | proportion | Upper end of the same. |
+| `ref_rate` | proportion | `ref_num` ÷ `ref_den`. |
+| `status` | text | `reliable` (at least 20 events), `unreliable (<20 events)`, or `suppressed or missing`. |
+| `rate_ratio` | ratio | `rate` ÷ `ref_rate`. Empty unless `status` is `reliable` and `ref_num` is at least 20. |
+| `rr_low` | ratio | Lower end of the 95% interval for `rate_ratio` (log scale, binomial variance; Poisson for counts per population). |
+| `rr_high` | ratio | Upper end of the same. |
+| `change` | text | `higher` (the interval is above 1), `lower` (below 1), `no clear change`, or `not compared` when `rate_ratio` is empty. |
+| `window` | text | The current year, as text. |
+| `combined_from` | text | For a combined group, its member groups joined by ` + `; empty for a single group. |
+| `report_as` | text | What to report for this row: the group itself when `reliable`, otherwise the first reliable combined group it belongs to, otherwise `insufficient data`. |
+
+## `outlook.csv`
+
+Full-year outlook: where each state is likely to finish the current year, from January to *m* and the state's usual pattern over the rest of the year, simulated and passed through the standard detection method. One row per state and indicator (state totals). How well it has done is in `outlook_backtest.json` and [validation](validation.md#full-year-outlook). When January to *m* is the whole year, nothing is projected: the projected rate and its range equal the actual rate, and `p_flag` and `p_alert` are 0 or 1.
+
+| Column | Units | Meaning |
+|---|---|---|
+| `geo_id` | text | State postal code. |
+| `geo_name` | text | State name. |
+| `state` | text | State postal code. |
+| `indicator` | text | Indicator key. |
+| `year` | year | The current year. |
+| `rate_ytd` | proportion | Rate for January to *m*. |
+| `projected_rate` | proportion | Median of the simulated full-year rates. |
+| `projected_low80` | proportion | 10th percentile of the simulated full-year rates (lower end of the 80% range). |
+| `projected_high80` | proportion | 90th percentile (upper end of the 80% range). |
+| `p_flag` | probability | Share of simulations in which the full year is flagged (`watch` or `alert`) by the same detection rules as `state_detections_YYYY_provisional.csv`. |
+| `p_alert` | probability | Share of simulations in which the full year is at level `alert`. |
