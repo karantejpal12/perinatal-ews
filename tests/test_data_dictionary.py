@@ -21,6 +21,10 @@ RESULTS = ROOT / "results" / "2024"
 LATEST = ROOT / "results" / "latest"
 LATEST_FILES = ("state_detections_ytd.csv", "state_detections_YYYY_provisional.csv", "state_race_ytd.csv",
                 "outlook.csv")
+# Written only when the input has unknown counts; the published data have none yet.
+UNKNOWN_FILES = ("unknown_sensitivity.csv", "drift_completeness.csv")
+AS_CASE_COLUMNS = ("unknown_as_case", "rate_as_case", "z_as_case", "level_as_case", "changed_as_case",
+                   "change_as_case")
 
 
 def documented() -> dict[str, list[str]]:
@@ -44,6 +48,7 @@ def test_page_documents_the_detection_files():
     assert {f"forecast_{n}.csv" for n in ("scores", *FORECAST_TABLES)} <= set(DOCS)
     assert {"state_patterns.csv", "subgroup_gaps.csv", *CONTEXT_FILES} <= set(DOCS)
     assert set(LATEST_FILES) <= set(DOCS)
+    assert set(UNKNOWN_FILES) <= set(DOCS)
     for name, cols in DOCS.items():
         assert cols, f"{name}: no columns listed"
         assert len(cols) == len(set(cols)), f"{name}: a column is listed twice"
@@ -62,12 +67,16 @@ def _published_path(name: str) -> Path:
 @pytest.mark.parametrize("name", sorted(DOCS))
 def test_columns_match_published_file(name):
     path = _published_path(name)
+    if name in UNKNOWN_FILES and not path.exists():
+        pytest.skip(f"{name} is written only when the input has unknown counts")
     assert path.exists(), f"{name} is documented but not in {path.parent.relative_to(ROOT)}"
     if name.endswith(".json"):
         header = list(json.loads(path.read_text()))
         assert header == DOCS[name], f"{name}: keys {header} differ from the data dictionary"
         return
     header = list(pd.read_csv(path, nrows=0).columns)
+    if name == "unknown_sensitivity.csv" and "unknown_as_case" not in header:
+        header += list(AS_CASE_COLUMNS)  # optional columns, written only with the eclampsia export
     assert header == DOCS[name], f"{name}: file columns {header} differ from the data dictionary"
 
 
@@ -186,3 +195,40 @@ def test_year_so_far_columns_match_what_the_monthly_update_writes(tmp_path):
     for frame in (projected, complete):
         assert len(frame) and list(frame.columns) == DOCS["outlook.csv"]
     assert set(complete["p_flag"]) <= {0.0, 1.0}
+
+
+def test_missing_data_columns_match_what_the_code_writes(tmp_path):
+    """run on synthetic data with unknown counts writes the documented columns, with and without the
+    eclampsia export; the `_as_case` columns are the last ones and appear only with it."""
+    from perinatal_ews.cli import main
+    from perinatal_ews.missing import drift_completeness, unknown_sensitivity
+
+    cfg = cfgmod.load_config()
+    tidy, _ = synthetic.generate(seed=7)
+    tidy = tidy[tidy["subgroup"] == "All"].copy()
+    tidy["unknown"] = (tidy["denominator"] * 0.01).round()
+    year = int(tidy["year"].max())
+    # A few areas lose completeness in the target year, so drift_completeness lists them.
+    worse = sorted(tidy["geo_id"].unique())[:3]
+    tidy.loc[tidy["geo_id"].isin(worse) & (tidy["year"] == year), "unknown"] *= 10
+    f = tmp_path / "tidy.csv"
+    tidy.to_csv(f, index=False)
+    main(["run", "--input", str(f), "--out", str(tmp_path / "out")])
+    for name in UNKNOWN_FILES:
+        written = pd.read_csv(tmp_path / "out" / name, dtype={"geo_id": str})
+        assert len(written), name
+        expected = [c for c in DOCS[name] if c not in AS_CASE_COLUMNS]
+        assert list(written.columns) == expected, name
+    dc = pd.read_csv(tmp_path / "out" / "drift_completeness.csv", dtype={"changed_geo_ids": str})
+    assert (dc["areas_changed"] == len(worse)).all()
+    assert set(dc["changed_geo_ids"]) == {";".join(map(str, worse))}
+
+    rules = tidy.assign(unknown_as_case=np.where(tidy["indicator"] == "gestational_hypertension", 0.0, np.nan))
+    sens = unknown_sensitivity(rules, cfg)
+    assert list(sens.columns) == DOCS["unknown_sensitivity.csv"]
+    assert list(DOCS["unknown_sensitivity.csv"][-len(AS_CASE_COLUMNS):]) == list(AS_CASE_COLUMNS)
+    # With nothing to score, the files keep their header.
+    no_rows = tidy.iloc[0:0]
+    assert list(unknown_sensitivity(no_rows, cfg, target_year=year).columns) == [
+        c for c in DOCS["unknown_sensitivity.csv"] if c not in AS_CASE_COLUMNS]
+    assert list(drift_completeness(no_rows, cfg, target_year=year).columns) == DOCS["drift_completeness.csv"]

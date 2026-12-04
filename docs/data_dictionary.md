@@ -9,7 +9,7 @@ Conventions used throughout:
 - An empty cell means the value could not be computed (for example, a suppressed count). It is never a zero.
 - `indicator` is the key of an indicator defined in [indicators.md](indicators.md) and the configuration (for example `preterm_birth`). `subgroup` is `All` for the county total, or a group such as `Medicaid` or `Private insurance` (the source of payment for the delivery).
 
-This page covers the files in `results/2024/` written by `perinatal-ews run`: the main detection files, the [forecast files](#forecast-files), the [state and subgroup files](#state-and-subgroup-files) and the [county context files](#county-context-files) (context-adjusted comparison, county types and the need-and-access list), and the [year-so-far files](#year-so-far-files) in `results/latest/` written by the monthly state update. The files written only when the input has unknown counts (`unknown_sensitivity.csv`, `drift_completeness.csv`) and the pooled state results in `results/2024/state_race/` and `state_groups/` are still to be documented; see the [roadmap](ROADMAP.md). The JSON files read by the explorer are described by their schemas (for example [explorer.schema.json](explorer.schema.json)).
+This page covers the files in `results/2024/` written by `perinatal-ews run`: the main detection files, the [forecast files](#forecast-files), the [state and subgroup files](#state-and-subgroup-files) and the [county context files](#county-context-files) (context-adjusted comparison, county types and the need-and-access list), and the [year-so-far files](#year-so-far-files) in `results/latest/` written by the monthly state update. It also covers the [missing-data sensitivity files](#missing-data-sensitivity-files) (`unknown_sensitivity.csv`, `drift_completeness.csv`), which `run` writes only when the input has unknown counts. The pooled state results in `results/2024/state_race/` and `state_groups/` are still to be documented; see the [roadmap](ROADMAP.md). The JSON files read by the explorer are described by their schemas (for example [explorer.schema.json](explorer.schema.json)).
 
 ## `detections.csv`
 
@@ -550,3 +550,60 @@ Full-year outlook: where each state is likely to finish the current year, from J
 | `projected_high80` | proportion | 90th percentile (upper end of the 80% range). |
 | `p_flag` | probability | Share of simulations in which the full year is flagged (`watch` or `alert`) by the same detection rules as `state_detections_YYYY_provisional.csv`. |
 | `p_alert` | probability | Share of simulations in which the full year is at level `alert`. |
+
+## Missing-data sensitivity files
+
+Written to the output folder by `perinatal-ews run` only when the tidy input has the `unknown` column (births with the item "Unknown or Not Stated", kept by `ingest-wonder` with its default settings); the method is in `perinatal_ews.missing` and the [methodology](methodology.md). The published results do not have them yet, because the published data do not include unknown counts (see the [roadmap](ROADMAP.md)); `tests/test_data_dictionary.py` checks this section against what the code writes on synthetic data with unknown counts instead. With `run --level state`, `geo_id` and `state` are both the state postal code and unknown counts are summed from the counties (a state-year's count is missing if any of its counties' is).
+
+## `unknown_sensitivity.csv`
+
+Does a flag depend on how births with the item unknown are handled? Detection is run on the same data three ways: unknowns left out of the denominator (the default, `*_excluded`), counted as births without the outcome (`*_included`), and all counted as cases (`*_upper`, an extreme upper bound, not an estimate). One row per area, indicator and subgroup scored in the target year. Rows whose level changes under any variant come first, those that change between `excluded` and `included` before the others, then by default level (`alert` first), indicator, subgroup and `geo_id`. The last four columns are written only when the input also has the `unknown_as_case` column (`ingest-wonder --unknown-as-case-file`), for indicators with an `unknown_as_case` rule in the config (gestational hypertension: the item is unknown but eclampsia is checked); they are empty for other indicators.
+
+| Column | Units | Meaning |
+|---|---|---|
+| `indicator` | text | Indicator key. |
+| `subgroup` | text | `All`, or the subgroup scored separately. |
+| `geo_id` | text | County FIPS code (state postal code at state level). |
+| `geo_name` | text | Area name. |
+| `state` | text | State postal code. |
+| `year` | year | Target year T. |
+| `unknown` | births | Births with the item unknown or not stated in year T. Empty when the count is suppressed. |
+| `unknown_share` | proportion | `unknown` ÷ (births with a known value + `unknown`). |
+| `unknown_missing` | True/False | True when the area has births in year T but its unknown count is missing (suppressed), so it is `insufficient data` under `included` and `upper` for that reason alone. |
+| `rate_excluded` | proportion | Rate with unknowns left out of the denominator, as in `detections.csv`. |
+| `z_excluded` | standard deviations | `z` as in `detections.csv`. |
+| `level_excluded` | text | Level as in `detections.csv`. |
+| `rate_included` | proportion | Rate with unknowns counted as births without the outcome (in every year, including the baseline). |
+| `z_included` | standard deviations | `z` under that choice. |
+| `level_included` | text | Level under that choice. |
+| `changed` | True/False | True when `level_included` differs from `level_excluded`. |
+| `change` | text | The change as `<excluded> -> <included>`, for example `alert -> watch`; empty when unchanged. |
+| `rate_upper` | proportion | Rate with every unknown counted as a case (numerator and denominator). |
+| `z_upper` | standard deviations | `z` under the upper bound. |
+| `level_upper` | text | Level under the upper bound. |
+| `changed_upper` | True/False | True when `level_upper` differs from `level_excluded`. |
+| `change_upper` | text | `<excluded> -> <upper>`; empty when unchanged. |
+| `unknown_as_case` | births | Births in year T with the item unknown that the indicator's `unknown_as_case` rule counts as cases (for gestational hypertension, eclampsia checked). Empty for other indicators or when suppressed. |
+| `rate_as_case` | proportion | Rate with those births counted as cases and the other unknowns still left out. |
+| `z_as_case` | standard deviations | `z` under that variant. |
+| `level_as_case` | text | Level under that variant. |
+| `changed_as_case` | True/False | True when `level_as_case` differs from `level_excluded`; always False for indicators without the rule. |
+| `change_as_case` | text | `<excluded> -> <as_case>`; empty when unchanged. |
+
+## `drift_completeness.csv`
+
+How much each indicator's reference-trend drift depends on areas whose completeness changed. Every area's expected rate moves with the rate of all areas (`peer_drift` in `detections.csv`), so a fall in completeness in a few large areas can move flags in areas whose own data are complete. An area's completeness changed when its share of births with the item unknown in the target year differs by 2 percentage points or more, in either direction, from its share over detection's baseline years. One row per indicator, for the `All` subgroup. A diagnostic only: detection is unchanged.
+
+| Column | Units | Meaning |
+|---|---|---|
+| `indicator` | text | Indicator key. |
+| `subgroup` | text | `All`. |
+| `year` | year | Target year T. |
+| `peer_drift` | ratio | The drift as used by detection: all-area rate in year T ÷ all-area baseline rate. 1.0 when the reference-trend adjustment is turned off. |
+| `peer_drift_without` | ratio | The drift recomputed leaving out the areas whose completeness changed, in both the baseline and year T. |
+| `drift_change` | ratio | `peer_drift` − `peer_drift_without`. `run` reports the indicators where it is 0.01 or more either way. |
+| `areas` | count | Areas with a usable count in year T. |
+| `areas_changed` | count | Areas whose completeness changed, as defined above. |
+| `births_share_changed` | proportion | Their share of year-T births with a known value. |
+| `areas_unknown_missing` | count | Areas whose unknown count is missing in year T or in every baseline year, so whether their completeness changed is not known; they are not counted as changed and stay in both drifts. |
+| `changed_geo_ids` | text | `geo_id` of each area whose completeness changed, separated by semicolons; empty when there are none. |
