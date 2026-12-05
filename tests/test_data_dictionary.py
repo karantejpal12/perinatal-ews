@@ -23,6 +23,9 @@ LATEST_FILES = ("state_detections_ytd.csv", "state_detections_YYYY_provisional.c
                 "outlook.csv")
 # Written only when the input has unknown counts; the published data have none yet.
 UNKNOWN_FILES = ("unknown_sensitivity.csv", "drift_completeness.csv")
+# Written by `perinatal-ews pooled`, once per published folder.
+POOLED_FILES = ("pooled_estimates.csv", "pooled_comparison.csv")
+POOLED_DIRS = ("state_race", "state_groups")
 AS_CASE_COLUMNS = ("unknown_as_case", "rate_as_case", "z_as_case", "level_as_case", "changed_as_case",
                    "change_as_case")
 
@@ -49,12 +52,15 @@ def test_page_documents_the_detection_files():
     assert {"state_patterns.csv", "subgroup_gaps.csv", *CONTEXT_FILES} <= set(DOCS)
     assert set(LATEST_FILES) <= set(DOCS)
     assert set(UNKNOWN_FILES) <= set(DOCS)
+    assert set(POOLED_FILES) <= set(DOCS)
     for name, cols in DOCS.items():
         assert cols, f"{name}: no columns listed"
         assert len(cols) == len(set(cols)), f"{name}: a column is listed twice"
 
 
 def _published_path(name: str) -> Path:
+    if name in POOLED_FILES:
+        return RESULTS / POOLED_DIRS[0] / name  # the other folder is checked in test_pooled_folders_match
     if name not in LATEST_FILES:
         return RESULTS / name
     if "YYYY" in name:
@@ -232,3 +238,43 @@ def test_missing_data_columns_match_what_the_code_writes(tmp_path):
     assert list(unknown_sensitivity(no_rows, cfg, target_year=year).columns) == [
         c for c in DOCS["unknown_sensitivity.csv"] if c not in AS_CASE_COLUMNS]
     assert list(drift_completeness(no_rows, cfg, target_year=year).columns) == DOCS["drift_completeness.csv"]
+
+
+@pytest.mark.parametrize("folder", POOLED_DIRS)
+@pytest.mark.parametrize("name", POOLED_FILES)
+def test_pooled_folders_match(folder, name):
+    """Both published folders of pooled state results have the documented columns."""
+    path = RESULTS / folder / name
+    assert path.exists(), f"{name} is documented but not in results/2024/{folder}"
+    assert list(pd.read_csv(path, nrows=0).columns) == DOCS[name], f"{folder}/{name}"
+
+
+def test_pooled_columns_match_what_the_code_writes(tmp_path):
+    """`perinatal-ews pooled` on synthetic state counts by race writes the documented columns; with too few
+    years for a previous window, the comparison is written with its header and the explorer build reads it."""
+    import importlib.util
+
+    from perinatal_ews.cli import main
+    from test_state_race_schema import _synthetic_state_race
+
+    tidy = _synthetic_state_race()
+    tidy.to_csv(tmp_path / "tidy.csv", index=False)
+    main(["pooled", "--input", str(tmp_path / "tidy.csv"), "--window", "3", "--out", str(tmp_path / "full")])
+    est = pd.read_csv(tmp_path / "full" / "pooled_estimates.csv")
+    cmp_ = pd.read_csv(tmp_path / "full" / "pooled_comparison.csv")
+    assert list(est.columns) == DOCS["pooled_estimates.csv"]
+    assert list(cmp_.columns) == DOCS["pooled_comparison.csv"]
+    assert len(cmp_) and (est["combined_from"].notna()).any()
+
+    # Five years (2020-2024) give one full window and no previous one to compare with.
+    tidy[tidy["year"] >= 2020].to_csv(tmp_path / "short.csv", index=False)
+    main(["pooled", "--input", str(tmp_path / "short.csv"), "--window", "3", "--out", str(tmp_path / "short")])
+    short = pd.read_csv(tmp_path / "short" / "pooled_comparison.csv")
+    assert short.empty and list(short.columns) == DOCS["pooled_comparison.csv"]
+    spec = importlib.util.spec_from_file_location("build_explorer_data", ROOT / "scripts" / "build_explorer_data.py")
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+    build._state_race(tmp_path / "short", tmp_path / "state_race.json")
+    d = json.loads((tmp_path / "state_race.json").read_text())
+    assert d["window"] == "2022-2024" and d["previous_window"] == ""
+    assert all("change" not in r for s in d["states"].values() for rs in s.values() for r in rs)

@@ -218,11 +218,17 @@ def small_numbers_analysis(tidy: pd.DataFrame, window: int = 3, unavailable_year
     return p, compare_windows(p, window=window, count_indicators=count_indicators)
 
 
+COMPARISON_COLUMNS = ["geo_id", "geo_name", "state", "indicator", "subgroup", "latest_window", "latest_rate",
+                      "previous_window", "previous_rate", "rate_ratio", "ci_low", "ci_high", "change",
+                      "latest_years_missing"]
+
+
 def compare_windows(pooled: pd.DataFrame, window: int = 3, count_indicators=None) -> pd.DataFrame:
     """Latest pooled window vs the previous, non-overlapping window (rate ratio, 95% CI).
 
     For indicators in `count_indicators` (counts per population) the log rate ratio's variance is
-    1/a + 1/b, without the binomial -1/n terms.
+    1/a + 1/b, without the binomial -1/n terms. With no previous window to compare (data covering
+    fewer than two windows), the result has the columns and no rows, so it is written with a header.
     """
     count_indicators = set(count_indicators or [])
     rows = []
@@ -248,4 +254,4 @@ def compare_windows(pooled: pd.DataFrame, window: int = 3, count_indicators=None
                          latest_window=a["window"], latest_rate=a["rate"], previous_window=b["window"],
                          previous_rate=b["rate"], rate_ratio=rr, ci_low=lo, ci_high=hi, change=verdict,
                          latest_years_missing=",".join(x for x in [a["years_unavailable"], a["years_missing_or_suppressed"]] if x)))
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=COMPARISON_COLUMNS)

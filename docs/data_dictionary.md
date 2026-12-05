@@ -9,7 +9,7 @@ Conventions used throughout:
 - An empty cell means the value could not be computed (for example, a suppressed count). It is never a zero.
 - `indicator` is the key of an indicator defined in [indicators.md](indicators.md) and the configuration (for example `preterm_birth`). `subgroup` is `All` for the county total, or a group such as `Medicaid` or `Private insurance` (the source of payment for the delivery).
 
-This page covers the files in `results/2024/` written by `perinatal-ews run`: the main detection files, the [forecast files](#forecast-files), the [state and subgroup files](#state-and-subgroup-files) and the [county context files](#county-context-files) (context-adjusted comparison, county types and the need-and-access list), and the [year-so-far files](#year-so-far-files) in `results/latest/` written by the monthly state update. It also covers the [missing-data sensitivity files](#missing-data-sensitivity-files) (`unknown_sensitivity.csv`, `drift_completeness.csv`), which `run` writes only when the input has unknown counts. The pooled state results in `results/2024/state_race/` and `state_groups/` are still to be documented; see the [roadmap](ROADMAP.md). The JSON files read by the explorer are described by their schemas (for example [explorer.schema.json](explorer.schema.json)).
+This page covers the files in `results/2024/` written by `perinatal-ews run`: the main detection files, the [forecast files](#forecast-files), the [state and subgroup files](#state-and-subgroup-files) and the [county context files](#county-context-files) (context-adjusted comparison, county types and the need-and-access list), and the [year-so-far files](#year-so-far-files) in `results/latest/` written by the monthly state update. It also covers the [missing-data sensitivity files](#missing-data-sensitivity-files) (`unknown_sensitivity.csv`, `drift_completeness.csv`), which `run` writes only when the input has unknown counts. The [pooled state results](#pooled-state-results) in `results/2024/state_race/` and `state_groups/` (`pooled_estimates.csv`, `pooled_comparison.csv`), written by `perinatal-ews pooled`, are at the end. The JSON files read by the explorer are described by their schemas (for example [explorer.schema.json](explorer.schema.json)).
 
 ## `detections.csv`
 
@@ -607,3 +607,56 @@ How much each indicator's reference-trend drift depends on areas whose completen
 | `births_share_changed` | proportion | Their share of year-T births with a known value. |
 | `areas_unknown_missing` | count | Areas whose unknown count is missing in year T or in every baseline year, so whether their completeness changed is not known; they are not counted as changed and stay in both drifts. |
 | `changed_geo_ids` | text | `geo_id` of each area whose completeness changed, separated by semicolons; empty when there are none. |
+
+## Pooled state results
+
+Written by `perinatal-ews pooled` (`perinatal_ews.pooling.small_numbers_analysis`; method in [small numbers](small_numbers.md)), which pools a window of years for every state, group and indicator, combines small race groups, and compares the latest window with the one before it. The published results are in two folders, each with both files: `results/2024/state_race/` (the four indicators by mother's race) and `results/2024/state_groups/` (the added measures by mother's race, and every indicator by Hispanic origin and by payer). Both were run on state-level CDC WONDER exports with `--window 3` and no `--unavailable-years`, so the windows are 2016–2018 to 2022–2024 and the latest is compared with 2019–2021. `scripts/build_explorer_data.py --state-race` reads them (the first folder wins where both have a row) to build the explorer's `state_race.json`.
+
+In both files `geo_id` and `state` are the state postal code and `geo_name` is the state name. `subgroup` is a mother's race group as in the CDC WONDER export (for example `Black`, `Chinese`), `All`, a combined group ending in "(combined)" that the tool adds year by year, or, in `state_groups/`, a group prefixed `Hispanic origin: ` or `Payer: ` (for example `Payer: Medicaid`). Indicators with `model: count` (counts per population, when `--config` lists any) have a population in place of births and exact Poisson intervals; the published indicators are all shares of births.
+
+## `pooled_estimates.csv`
+
+One row per state, indicator, group and window, sorted by state, indicator, group and window. Use a rate only where `status` is `reliable`; otherwise use the group named in `report_as`.
+
+| Column | Units | Meaning |
+|---|---|---|
+| `geo_id` | text | State postal code. |
+| `geo_name` | text | State name. |
+| `state` | text | State postal code. |
+| `indicator` | text | Indicator key. |
+| `subgroup` | text | The group, as described above. |
+| `window` | text | First and last year of the window, for example `2022-2024`. With `--fill-window` it can span more years than `--window` when years were skipped. |
+| `window_end` | year | Last year of the window. |
+| `years_used` | text | Years pooled, comma-separated; empty when none had a count. |
+| `years_unavailable` | text | Years in the window listed as unavailable with `--unavailable-years` (for example a survey year not collected); empty in the published files. |
+| `years_missing_or_suppressed` | text | Other years in the window that were skipped because the count is missing or suppressed (for a combined group, because a member group's count is). Skipped years are never counted as zero. |
+| `n_years` | years | Number of years pooled. |
+| `numerator` | births | Births with the outcome, summed over `years_used`. Empty when fewer than the minimum number of years have a count. |
+| `denominator` | births | Births with a known value for the item, summed over `years_used`. Empty as for `numerator`. |
+| `rate` | proportion | `numerator` ÷ `denominator`. Empty when there is no count or no births. |
+| `ci_low` | proportion | Lower limit of the 95% interval for `rate` (Wilson; exact Poisson for count indicators). |
+| `ci_high` | proportion | Upper limit of the 95% interval. |
+| `status` | text | `reliable` (at least `--min-events`, 20 by default, events), `unreliable (<20 events)` (10 to 19 events; the rate is in the file but should not be reported), `suppressed (<10 events)` (fewer than 10), or `too few years with data (<2)` (fewer than `--window` − 1 years with a count; no rate). The thresholds in the text follow the options used. |
+| `combined_from` | text | For a combined group, its member groups joined by ` + `; empty for other groups. |
+| `report_as` | text | What to report for this row: the group itself when `reliable`, otherwise the first combined group it belongs to that is reliable in the same window (for example `Asian (combined)` for `Korean`), otherwise `insufficient data`. |
+
+## `pooled_comparison.csv`
+
+The latest window compared with the previous window that does not overlap it (2022–2024 with 2019–2021): one row per state, indicator and group that has both windows, in the same order as `pooled_estimates.csv`. When the data cover too few years for two windows, the file has its header row and no data rows.
+
+| Column | Units | Meaning |
+|---|---|---|
+| `geo_id` | text | State postal code. |
+| `geo_name` | text | State name. |
+| `state` | text | State postal code. |
+| `indicator` | text | Indicator key. |
+| `subgroup` | text | The group, as in `pooled_estimates.csv`. |
+| `latest_window` | text | The latest window. |
+| `latest_rate` | proportion | Its pooled rate, as in `pooled_estimates.csv`; may be shown even when not reliable, so check `change`. |
+| `previous_window` | text | The previous window. |
+| `previous_rate` | proportion | Its pooled rate. |
+| `rate_ratio` | ratio | `latest_rate` ÷ `previous_rate`. Empty unless both windows are reliable. |
+| `ci_low` | ratio | Lower limit of the 95% interval for the rate ratio (log scale, binomial variance; Poisson variance 1/a + 1/b for count indicators). |
+| `ci_high` | ratio | Upper limit of the 95% interval. |
+| `change` | text | `higher` (whole interval above 1), `lower` (whole interval below 1), `no clear change`, or `not compared (an estimate is not reliable)` when either window's `status` is not `reliable`. |
+| `latest_years_missing` | text | Years in the latest window not pooled, unavailable and missing or suppressed together, comma-separated; empty when every year was used. |
