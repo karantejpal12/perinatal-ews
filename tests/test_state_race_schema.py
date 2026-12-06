@@ -168,6 +168,31 @@ def test_file_written_by_the_build_matches_schema(tmp_path):
     assert any(r["report"] == "insufficient data" for r in rows)
 
 
+def test_file_with_no_earlier_window_matches_schema(tmp_path):
+    """Data covering one window only (2020-2024 with a 3-year window): no previous window is compared, every
+    reliable estimate says "not compared (no earlier window)" and the file still matches the schema."""
+    from perinatal_ews.cli import main
+
+    tidy = _synthetic_state_race()
+    tidy[tidy["year"] >= 2020].to_csv(tmp_path / "tidy.csv", index=False)
+    main(["pooled", "--input", str(tmp_path / "tidy.csv"), "--window", "3", "--out", str(tmp_path / "pooled")])
+    spec = importlib.util.spec_from_file_location("build_explorer_data", ROOT / "scripts" / "build_explorer_data.py")
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+    build._state_race(tmp_path / "pooled", tmp_path / "state_race.json")
+    d = json.loads((tmp_path / "state_race.json").read_text())
+    assert d["previous_window"] == ""
+    assert _errors(d) == []
+    _consistency(d)
+    rows = [r for s in d["states"].values() for rs in s.values() for r in rs]
+    assert {r["change"] for r in rows} == {"not compared (no earlier window)", "not compared (an estimate is not reliable)"}
+    # an unreliable estimate cannot claim the comparison was skipped for want of an earlier window
+    bad = copy.deepcopy(d)
+    next(r for r in [r for s in bad["states"].values() for rs in s.values() for r in rs]
+         if r["status"] != "reliable").update(change="not compared (no earlier window)")
+    assert any("change" in e for e in _errors(bad))
+
+
 def test_published_state_race_has_no_count_indicators(published):
     """The published indicators are all shares of births, so the file carries no count_indicators."""
     assert "count_indicators" not in published

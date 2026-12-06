@@ -44,8 +44,8 @@
         "years": {"type": "string", "pattern": "^([0-9]{4}(,[0-9]{4})*)?$",
                   "description": "Years with data in the window, comma-separated; empty when none."},
         "combined": {"type": "boolean", "description": "True for a combined group (for example Asian (combined))."},
-        "change": {"enum": ["higher", "lower", "no clear change", "not compared (an estimate is not reliable)"],
-                   "description": "Change from the previous window: higher or lower when the 95% interval of the rate ratio excludes 1."},
+        "change": {"enum": ["higher", "lower", "no clear change", "not compared (an estimate is not reliable)", "not compared (no earlier window)"],
+                   "description": "Change from the previous window: higher or lower when the 95% interval of the rate ratio excludes 1; \"not compared (no earlier window)\" for a reliable estimate with no estimate in a previous window (data covering fewer than two windows)."},
         "prev": {"$ref": "#/$defs/rate", "description": "Rate in the previous window."},
         "rr": {"type": "number", "exclusiveMinimum": 0, "description": "Rate ratio, latest window ÷ previous window."}
       },

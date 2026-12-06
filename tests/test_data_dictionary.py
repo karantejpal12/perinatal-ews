@@ -277,4 +277,7 @@ def test_pooled_columns_match_what_the_code_writes(tmp_path):
     build._state_race(tmp_path / "short", tmp_path / "state_race.json")
     d = json.loads((tmp_path / "state_race.json").read_text())
     assert d["window"] == "2022-2024" and d["previous_window"] == ""
-    assert all("change" not in r for s in d["states"].values() for rs in s.values() for r in rs)
+    rows = [r for s in d["states"].values() for rs in s.values() for r in rs]
+    assert {r["change"] for r in rows if r["status"] == "reliable"} == {"not compared (no earlier window)"}
+    assert {r["change"] for r in rows if r["status"] != "reliable"} <= {"not compared (an estimate is not reliable)"}
+    assert not any("prev" in r or "rr" in r for r in rows)

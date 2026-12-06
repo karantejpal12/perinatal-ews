@@ -238,6 +238,9 @@ def _nearest_peers(ctx: pd.DataFrame, ids: list[str], k: int = 5) -> dict[str, l
 def _state_race(folders: list[Path] | Path, out: Path, count_indicators=()) -> None:
     """Latest pooled window by state, group and indicator, with the change from the previous window.
 
+    A group with no estimate in a previous window (the data cover fewer than two windows) is marked
+    "not compared (no earlier window)" when its latest estimate is reliable.
+
     Groups are mother's race (no prefix), and from the second folder on, "Hispanic origin: ..." and
     "Payer: ..." groups (scripts/fetch_wonder_more.js). Every folder must use the same windows.
     Indicators in `count_indicators` (``model: count``, counts per population) that appear in the
@@ -267,6 +270,9 @@ def _state_race(folders: list[Path] | Path, out: Path, count_indicators=()) -> N
             if x["change"] in ("higher", "lower", "no clear change"):
                 rec["prev"] = _r(x["previous_rate"])
                 rec["rr"] = _r(x["rate_ratio"], 3)
+        else:
+            # no estimate for this group in a previous window (data covering fewer than two windows)
+            rec["change"] = "not compared (no earlier window)" if ok else "not compared (an estimate is not reliable)"
         states.setdefault(r.state, {}).setdefault(r.indicator, []).append(rec)
     win = p["window"].iloc[0]
     prev = c["previous_window"].iloc[0] if len(c) else ""

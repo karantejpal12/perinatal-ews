@@ -893,14 +893,14 @@ details.more[open] summary { margin-bottom: 10px; }
         const statusText = ok ? (r.years && r.years.split(',').length < 3 ? `Reliable (years ${r.years})` : 'Reliable')
           : r.report === 'insufficient data' ? 'Insufficient data' : `Too few events; see ${r.report}`;
         const ch = !ok ? '–' : r.change === 'higher' ? `Higher (×${r.rr.toFixed(2)})` : r.change === 'lower' ? `Lower (×${r.rr.toFixed(2)})`
-          : r.change === 'no clear change' ? 'No clear change' : 'Not compared (earlier estimate too small)';
+          : r.change === 'no clear change' ? 'No clear change' : r.change === 'not compared (no earlier window)' ? 'No earlier window' : 'Not compared (earlier estimate too small)';
         const name = el('td', { text: r.g.replace(/^(Hispanic origin|Payer): /, '') }); if (MEMBER.has(r.g)) name.style.paddingLeft = '26px'; if (r.combined || r.g === 'All') name.style.fontWeight = '600';
         tb.append(el('tr', {}, name, el('td', { class: 'num', text: ok ? `${window.EWS.formatRate(SR, k, r.rate)} (${window.EWS.formatRange(SR, k, r.lo, r.hi)})` : '–' }),
           el('td', { class: 'num', text: ok && r.births ? r.births.toLocaleString() : '–' }), el('td', { text: statusText }), el('td', { text: ch })));
       }
       tableBox.append(el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, el('tr', {},
         el('th', { text: dim[1] }), el('th', { class: 'num', text: `Rate ${SR.window} (95% CI)` }), el('th', { class: 'num', text: count ? 'Population' : 'Births' }),
-        el('th', { text: 'Estimate' }), el('th', { text: `vs ${SR.previous_window}` }))), tb)));
+        el('th', { text: 'Estimate' }), el('th', { text: SR.previous_window ? `vs ${SR.previous_window}` : 'Change' }))), tb)));
       if (count) tableBox.append(el('p', { class: 'note', text: `${D.indicators[k] || k} is a count per population, not a share of births: events divided by the population at risk over the years pooled, shown per 1,000 population with exact Poisson intervals.` }));
     };
     sel.addEventListener('change', draw); dimSel.addEventListener('change', draw);
