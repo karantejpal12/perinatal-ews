@@ -1,6 +1,6 @@
 # Machine learning and AI in perinatal-ews
 
-A summary of every learned or AI component, what it is for, how it was validated, and its results on the 2016–2024 US county data (578 counties with 100,000+ residents). Detection itself is statistical modelling (empirical-Bayes shrinkage, overdispersion, false-discovery control), described in [methodology.md](methodology.md).
+A summary of every learned or AI component, what it is for, how it was validated, and its results on the 2016–2024 US county data (578 counties with 100,000+ residents). Detection itself is statistical modelling (empirical-Bayes shrinkage, overdispersion, false-discovery control), described in [methodology.md](methodology.md). References for the methods below are listed in the [methodology](methodology.md#references).
 
 | Component | Method | Purpose | Validation | Result on US data |
 |---|---|---|---|---|
@@ -13,9 +13,11 @@ A summary of every learned or AI component, what it is for, how it was validated
 | Full-year outlook (states) | Empirical-Bayes seasonal model, simulation through detection | Chance the current year will be flagged, and projected full-year rate | Backtest 2021–2025 with only January–August known; each monthly outlook saved and scored when the year ends | AUROC 0.97, Brier 0.029 (0.040 for "flagged so far"); 80% ranges covered 85% |
 | AI assistant | Large language model agent with tool use | Plain-language answers to questions about the results | Grounding in tool results; automatic figure check; JavaScript tests | See [ai_assistant.md](ai_assistant.md) |
 
+Both gradient-boosted models use scikit-learn's histogram-based gradient boosting (Friedman, 2001), which bins features as LightGBM does (Ke et al., 2017).
+
 ## County types (clustering)
 
-`typology.py`. Each county is described by its recent (2022–2024) level of the four indicators (log-odds), its size (log births), adult high blood pressure, obesity, diabetes and smoking, uninsured adults, poverty, no high-school diploma, single-parent households, no broadband, the 2024 overdose death rate (log) and MOUD access for pregnant patients per 1,000 births (log). Features are standardised and clipped at ±4 standard deviations. k-means is fitted for k = 4 to 8 and the k with the best mean silhouette is kept. Each type is described by the features on which its average differs most from all counties.
+`typology.py`. Each county is described by its recent (2022–2024) level of the four indicators (log-odds), its size (log births), adult high blood pressure, obesity, diabetes and smoking, uninsured adults, poverty, no high-school diploma, single-parent households, no broadband, the 2024 overdose death rate (log) and MOUD access for pregnant patients per 1,000 births (log). Features are standardised and clipped at ±4 standard deviations. k-means (Lloyd, 1982; scikit-learn's k-means++ starting points, Arthur and Vassilvitskii, 2007) is fitted for k = 4 to 8 and the k with the best mean silhouette (Rousseeuw, 1987) is kept. Each type is described by the features on which its average differs most from all counties.
 
 | Type | Counties | What sets it apart |
 |---|---|---|
@@ -24,11 +26,11 @@ A summary of every learned or AI component, what it is for, how it was validated
 | 3 | 117 | Higher adult high blood pressure, low birth weight and adult diabetes |
 | 4 | 62 | Higher share of uninsured adults and adults without a high-school diploma, higher adult diabetes; lower gestational hypertension and lower MOUD access for pregnant patients |
 
-Stability: re-clustering 50 bootstrap resamples agrees with the full-data clustering with a median adjusted Rand index of 0.78 (10th percentile 0.58). Including 2016–2024 trends made the groups less stable (0.70), so trends are left to detection. The silhouette of 0.15 shows that counties lie on a continuum: the types are a useful summary, not natural categories.
+Stability: re-clustering 50 bootstrap resamples agrees with the full-data clustering with a median adjusted Rand index (Hubert and Arabie, 1985) of 0.78 (10th percentile 0.58). Including 2016–2024 trends made the groups less stable (0.70), so trends are left to detection. The silhouette of 0.15 shows that counties lie on a continuum: the types are a useful summary, not natural categories.
 
 ## Data-quality check (anomaly detection)
 
-`anomaly.py`. Every county-year record is described by log births, the change in births, and for each indicator the rate, its change from the year before and its distance from the county's own median, with changes divided by their sampling standard error. An Isolation Forest (400 trees) flags the 2% least typical records and lists the features that make each one unusual. Flagging 2% needs at least 50 county-year records with births; with fewer (a test file, a handful of counties), the check is skipped with a message in the console and the report, and `data_anomalies.csv` is written empty.
+`anomaly.py`. Every county-year record is described by log births, the change in births, and for each indicator the rate, its change from the year before and its distance from the county's own median, with changes divided by their sampling standard error. An Isolation Forest (Liu et al., 2008; 400 trees) flags the 2% least typical records and lists the features that make each one unusual. Flagging 2% needs at least 50 county-year records with births; with fewer (a test file, a handful of counties), the check is skipped with a message in the console and the report, and `data_anomalies.csv` is written empty.
 
 Validation on synthetic data, averaged over five datasets with 15 injected errors of each kind:
 
@@ -43,7 +45,7 @@ The two checks are complementary and both run on every analysis. On the US data,
 
 ## Prediction ranges (conformal prediction)
 
-In `context.benchmark`, residuals of the cross-validated model are normalised by each county's expected spread (sampling variance of its rate plus the variation the model does not explain). For each fold, the 90% quantile of the normalised residuals from the *other* folds sets the width of the range, so a county's range never uses its own residual. A county is "higher than similar counties" if its rate is above the range. Empirical coverage on the US data was 90.1% to 90.5% across the four indicators; 120 county-indicators are above their range and 104 below.
+In `context.benchmark`, residuals of the cross-validated model are normalised by each county's expected spread (sampling variance of its rate plus the variation the model does not explain). For each fold, the 90% quantile of the normalised residuals from the *other* folds sets the width of the range, so a county's range never uses its own residual. This is cross-conformal prediction (Vovk, 2015; Vovk et al., 2005) with residuals normalised by each county's expected spread (Lei et al., 2018). A county is "higher than similar counties" if its rate is above the range. Empirical coverage on the US data was 90.1% to 90.5% across the four indicators; 120 county-indicators are above their range and 104 below.
 
 ## What is not claimed
 

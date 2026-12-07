@@ -21,13 +21,13 @@ Indicators are defined in configuration, so new ones (for example, a severe mate
 
 ## Detection, for target year T
 
-**Baseline.** For county *c*, pool numerator and denominator over years T−1−B … T−2 (default B = 3), skipping the guard year T−1. Without the guard year, a deterioration that began in T−1 is partly absorbed into the baseline and the alert in T is muted. Counties need at least B−1 baseline years.
+**Baseline.** For county *c*, pool numerator and denominator over years T−1−B … T−2 (default B = 3), skipping the guard year T−1. Without the guard year, a deterioration that began in T−1 is partly absorbed into the baseline and the alert in T is muted. Counties need at least B−1 baseline years. Using a county's own earlier years as its baseline follows outbreak-detection practice (Farrington et al., 1996).
 
 **Shrinkage.** Let *m* be the pooled all-county baseline rate. Between-county variance of baseline rates is estimated by method of moments (observed weighted variance minus expected sampling variance). Treating county rates as Beta(*km*, *k*(1−*m*)), the prior strength is *k* = *m*(1−*m*)/σ²<sub>between</sub> − 1. The shrunk baseline is
 
   p̂<sub>c</sub> = (x<sub>c</sub> + *km*) / (n<sub>c</sub> + *k*)
 
-so a county with few births is pulled toward the peer rate and a large county keeps its own.
+so a county with few births is pulled toward the peer rate and a large county keeps its own. This is the empirical-Bayes estimator used in disease mapping, with the prior fitted to all counties by method of moments (Clayton and Kaldor, 1987; Marshall, 1991).
 
 **Peer trend.** Expected rate in T is p̂<sub>c</sub> × d, where d = (all-county rate in T) / (all-county baseline rate). This removes shifts that affect every county (secular trends, national coding changes) so the system highlights counties that diverge from peers. It can be disabled with `adjust_for_reference_trend: false`.
 
@@ -35,9 +35,9 @@ so a county with few births is pulled toward the peer rate and a large county ke
 
   Var(O − E) = E(1−p) + τ²E² + (n d)² p̂(1−p̂)/(n<sub>c</sub>+*k*) + τ²E²/y<sub>c</sub>
 
-covering binomial noise in T, extra year-to-year variation, sampling error in the baseline and year-to-year error in the baseline (y<sub>c</sub> = baseline years). τ² is estimated by method of moments from the baseline years' residuals, with a correction because each residual is measured against a baseline that includes it.
+covering binomial noise in T, extra year-to-year variation, sampling error in the baseline and year-to-year error in the baseline (y<sub>c</sub> = baseline years). τ² is estimated by method of moments from the baseline years' residuals, with a correction because each residual is measured against a baseline that includes it. Adding a between-year variance τ² estimated from the data, rather than assuming binomial noise alone, follows the random-effects treatment of overdispersion in funnel plots (Spiegelhalter, 2005).
 
-**Flags.** z = (O − E)/√Var, one-sided in the direction of harm. Benjamini–Hochberg q-values are computed across counties within each indicator and subgroup.
+**Flags.** z = (O − E)/√Var, one-sided in the direction of harm. Benjamini–Hochberg q-values, which control the expected share of false discoveries among the alerts (Benjamini and Hochberg, 1995), are computed across counties within each indicator and subgroup.
 
 - **Alert:** q ≤ 0.05, O/E ≥ 1.10 and O ≥ 20.
 - **Watch:** z ≥ 2, O/E ≥ 1.05 and O ≥ 10.
@@ -91,7 +91,7 @@ Reporting performance by county size matters because detectors that work well fo
 
 ## County context
 
-Version 0.3 adds county context (substance use, maternity care access, adult health and social conditions), a cross-validated comparison with similar counties and a need-versus-access review list. See [county_context.md](county_context.md).
+Version 0.3 adds county context (substance use, maternity care access, adult health and social conditions), a cross-validated comparison with similar counties and a need-versus-access review list. See [county_context.md](county_context.md). The learned components (gradient-boosted trees for the forecast and the similar-county comparison, cross-conformal prediction ranges, k-means county types and the Isolation Forest data-quality check) are described in [ml_methods.md](ml_methods.md); their references are listed below.
 
 ## Limitations
 
@@ -105,14 +105,34 @@ Version 0.3 adds county context (substance use, maternity care access, adult hea
 
 ## References
 
+Detection, persistent burden and the internal reference group:
+
+- Benjamini Y, Hochberg Y. Controlling the false discovery rate: a practical and powerful approach to multiple testing. *J R Stat Soc B*. 1995;57(1):289–300.
 - Brown CC et al. Geographic hotspots for low birthweight: an analysis of counties with persistently high rates. *Inquiry*. 2020;57.
+- Clayton D, Kaldor J. Empirical Bayes estimates of age-standardized relative risks for use in disease mapping. *Biometrics*. 1987;43(3):671–681.
+- Farrington CP, Andrews NJ, Beale AD, Catchpole MA. A statistical algorithm for the early detection of outbreaks of infectious disease. *J R Stat Soc A*. 1996;159(3):547–563.
 - Gilbert CS, Xaverius PK, Tibbits MK et al. *Matern Child Health J*. 2022;26:2396–2406.
+- Marshall RJ. Mapping disease and mortality rates using empirical Bayes estimators. *J R Stat Soc C (Appl Stat)*. 1991;40(2):283–294.
+- National Center for Health Statistics. Data presentation standards for proportions (reliability of rates based on fewer than 20 events).
 - Newcombe RG. Interval estimation for the difference between independent proportions: comparison of eleven methods. *Stat Med*. 1998;17:873–890.
+- Spiegelhalter DJ. Funnel plots for comparing institutional performance. *Stat Med*. 2005;24(8):1185–1202.
+
+Data quality and limitations:
+
 - Ahrens KA et al. Rural-urban residence and maternal hepatitis C infection, U.S.: 2010–2018. *Am J Prev Med*. 2021.
 - Gregory ECW et al. Assessing the quality of medical and health data from the 2003 birth certificate revision: results from New York City. *National Vital Statistics Reports*. 2019.
 - Martin JA et al. Assessing the quality of medical and health data from the 2003 birth certificate revision: results from two states. *National Vital Statistics Reports*. 2013.
-- Benjamini Y, Hochberg Y. Controlling the false discovery rate. *J R Stat Soc B*. 1995.
-- Spiegelhalter DJ. Funnel plots for comparing institutional performance. *Stat Med*. 2005.
-- Farrington CP et al. A statistical algorithm for the early detection of outbreaks of infectious disease. *J R Stat Soc A*. 1996.
-- National Center for Health Statistics. Data presentation standards for proportions (reliability of rates based on fewer than 20 events).
 - Radke SM, Smiens L, Ryckman KK, Gruca TS. Closure of labor and delivery units in rural counties is associated with reduced adequacy of prenatal care. *J Rural Health*. 2023;39(4):746–755.
+
+Learned components ([ml_methods.md](ml_methods.md)):
+
+- Arthur D, Vassilvitskii S. k-means++: the advantages of careful seeding. In: *Proceedings of the 18th Annual ACM-SIAM Symposium on Discrete Algorithms*. 2007:1027–1035.
+- Friedman JH. Greedy function approximation: a gradient boosting machine. *Ann Stat*. 2001;29(5):1189–1232.
+- Hubert L, Arabie P. Comparing partitions. *J Classif*. 1985;2(1):193–218.
+- Ke G, Meng Q, Finley T et al. LightGBM: a highly efficient gradient boosting decision tree. In: *Advances in Neural Information Processing Systems 30*. 2017:3146–3154.
+- Lei J, G'Sell M, Rinaldo A, Tibshirani RJ, Wasserman L. Distribution-free predictive inference for regression. *J Am Stat Assoc*. 2018;113(523):1094–1111.
+- Liu FT, Ting KM, Zhou ZH. Isolation forest. In: *Proceedings of the 8th IEEE International Conference on Data Mining*. 2008:413–422.
+- Lloyd SP. Least squares quantization in PCM. *IEEE Trans Inf Theory*. 1982;28(2):129–137.
+- Rousseeuw PJ. Silhouettes: a graphical aid to the interpretation and validation of cluster analysis. *J Comput Appl Math*. 1987;20:53–65.
+- Vovk V. Cross-conformal predictors. *Ann Math Artif Intell*. 2015;74(1–2):9–28.
+- Vovk V, Gammerman A, Shafer G. *Algorithmic Learning in a Random World*. New York: Springer; 2005.
