@@ -56,6 +56,6 @@ Change alerts and the persistent-burden flag answer different questions. A sudde
 
 ## References
 
-- Brown CC et al. Geographic hotspots for low birthweight: an analysis of counties with persistently high rates. *Inquiry*. 2020;57.
+- Brown CC, Moore JE, Felix HC, Stewart MK, Tilford JM. Geographic hotspots for low birthweight: an analysis of counties with persistently high rates. *Inquiry*. 2020;57. doi:10.1177/0046958020950999.
 - Gregory ECW et al. Assessing the quality of medical and health data from the 2003 birth certificate revision: results from New York City. *National Vital Statistics Reports*. 2019.
 - Martin JA et al. Assessing the quality of medical and health data from the 2003 birth certificate revision: results from two states. *National Vital Statistics Reports*. 2013.

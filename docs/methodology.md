@@ -108,10 +108,10 @@ Version 0.3 adds county context (substance use, maternity care access, adult hea
 Detection, persistent burden and the internal reference group:
 
 - Benjamini Y, Hochberg Y. Controlling the false discovery rate: a practical and powerful approach to multiple testing. *J R Stat Soc B*. 1995;57(1):289–300.
-- Brown CC et al. Geographic hotspots for low birthweight: an analysis of counties with persistently high rates. *Inquiry*. 2020;57.
+- Brown CC, Moore JE, Felix HC, Stewart MK, Tilford JM. Geographic hotspots for low birthweight: an analysis of counties with persistently high rates. *Inquiry*. 2020;57. doi:10.1177/0046958020950999.
 - Clayton D, Kaldor J. Empirical Bayes estimates of age-standardized relative risks for use in disease mapping. *Biometrics*. 1987;43(3):671–681.
 - Farrington CP, Andrews NJ, Beale AD, Catchpole MA. A statistical algorithm for the early detection of outbreaks of infectious disease. *J R Stat Soc A*. 1996;159(3):547–563.
-- Gilbert CS, Xaverius PK, Tibbits MK et al. *Matern Child Health J*. 2022;26:2396–2406.
+- Gilbert CS, Xaverius PK, Tibbits MK, Sappenfield WM. Refreshing the Perinatal Periods of Risk: a new reference group and nationwide large-county-level analyses. *Matern Child Health J*. 2022;26(12):2396–2406.
 - Marshall RJ. Mapping disease and mortality rates using empirical Bayes estimators. *J R Stat Soc C (Appl Stat)*. 1991;40(2):283–294.
 - National Center for Health Statistics. Data presentation standards for proportions (reliability of rates based on fewer than 20 events).
 - Newcombe RG. Interval estimation for the difference between independent proportions: comparison of eleven methods. *Stat Med*. 1998;17:873–890.
@@ -119,7 +119,7 @@ Detection, persistent burden and the internal reference group:
 
 Data quality and limitations:
 
-- Ahrens KA et al. Rural-urban residence and maternal hepatitis C infection, U.S.: 2010–2018. *Am J Prev Med*. 2021.
+- Ahrens KA, Rossen LM, Burgess AR, Palmsten KK, Ziller EC. Rural-urban residence and maternal hepatitis C infection, U.S.: 2010–2018. *Am J Prev Med*. 2021;60(6):820–830.
 - Gregory ECW et al. Assessing the quality of medical and health data from the 2003 birth certificate revision: results from New York City. *National Vital Statistics Reports*. 2019.
 - Martin JA et al. Assessing the quality of medical and health data from the 2003 birth certificate revision: results from two states. *National Vital Statistics Reports*. 2013.
 - Radke SM, Smiens L, Ryckman KK, Gruca TS. Closure of labor and delivery units in rural counties is associated with reduced adequacy of prenatal care. *J Rural Health*. 2023;39(4):746–755.
