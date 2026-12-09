@@ -120,8 +120,8 @@ Detection, persistent burden and the internal reference group:
 Data quality and limitations:
 
 - Ahrens KA, Rossen LM, Burgess AR, Palmsten KK, Ziller EC. Rural-urban residence and maternal hepatitis C infection, U.S.: 2010–2018. *Am J Prev Med*. 2021;60(6):820–830.
-- Gregory ECW et al. Assessing the quality of medical and health data from the 2003 birth certificate revision: results from New York City. *National Vital Statistics Reports*. 2019.
-- Martin JA et al. Assessing the quality of medical and health data from the 2003 birth certificate revision: results from two states. *National Vital Statistics Reports*. 2013.
+- Gregory ECW, Martin JA, Argov EL, Osterman MJK. Assessing the quality of medical and health data from the 2003 birth certificate revision: results from New York City. *National Vital Statistics Reports*. 2019;68(8). <https://stacks.cdc.gov/view/cdc/79113>
+- Martin JA, Wilson EC, Osterman MJK, Saadi EW, Sutton SR, Hamilton BE. Assessing the quality of medical and health data from the 2003 birth certificate revision: results from two states. *National Vital Statistics Reports*. 2013;62(2). <https://www.cdc.gov/nchs/data/nvsr/nvsr62/nvsr62_02.pdf>
 - Radke SM, Smiens L, Ryckman KK, Gruca TS. Closure of labor and delivery units in rural counties is associated with reduced adequacy of prenatal care. *J Rural Health*. 2023;39(4):746–755.
 
 Learned components ([ml_methods.md](ml_methods.md)):

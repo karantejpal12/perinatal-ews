@@ -81,12 +81,15 @@ def test_methods_named_in_the_roadmap_are_referenced():
     assert {"Lloyd", "Arthur"} <= refs  # k-means
 
 
-# National Vital Statistics Reports entries still to be completed (see docs/ROADMAP.md).
-INCOMPLETE = {("Gregory", "2019"), ("Martin", "2013")}
-
 JOURNAL_ENTRY = re.compile(rf"^- ({SURNAME})\b.*\*[^*]+\*\.\s+((?:19|20)\d\d)(.*)$")
 VOLUME_AND_PAGES = re.compile(
     r"^;\d+(?:\(\d+(?:–\d+)?\))?(?::\d+(?:–\d+)?\.?|\. doi:10\.\d{4,}/\S+\.)$"
+)
+# National Vital Statistics Reports are cited, as NCHS cites them, by volume and number
+# with a link to the report at NCHS or CDC Stacks.
+NVSR = "*National Vital Statistics Reports*"
+VOLUME_NUMBER_AND_LINK = re.compile(
+    r"^;\d+\(\d+\)\. <https://(?:www\.cdc\.gov/nchs/data/nvsr/|stacks\.cdc\.gov/view/cdc/)\S+>$"
 )
 
 
@@ -99,18 +102,32 @@ def test_journal_references_are_complete():
         if not m or line.startswith(("- National", "- Vovk V, Gammerman")) or " In: *" in line:
             continue  # not a journal article: standards, books, conference proceedings
         name, year, rest = m.groups()
-        if (name, year) in INCOMPLETE:
-            continue
         if line.split("*")[0].rstrip().endswith("et al."):
             incomplete.append(f"{name} {year}: no title")
-        if not VOLUME_AND_PAGES.match(rest):
+        if NVSR in line:
+            if not VOLUME_NUMBER_AND_LINK.match(rest):
+                incomplete.append(f"{name} {year}: no volume, number and link")
+        elif not VOLUME_AND_PAGES.match(rest):
             incomplete.append(f"{name} {year}: no volume and pages")
     assert not incomplete, incomplete
 
 
-def test_incomplete_list_is_current():
-    """Drop an entry from INCOMPLETE once its reference is completed."""
+def test_nvsr_reports_have_volume_number_and_link():
     section = _reference_section(METHODOLOGY.read_text(encoding="utf-8"))
-    for name, year in INCOMPLETE:
-        line = next(l for l in section.splitlines() if l.startswith(f"- {name}") and year in l)
-        assert not VOLUME_AND_PAGES.match(JOURNAL_ENTRY.match(line).group(3)), f"{name} {year} is complete"
+    reports = [l for l in section.splitlines() if NVSR in l]
+    assert len(reports) >= 2
+    for line in reports:
+        assert VOLUME_NUMBER_AND_LINK.match(JOURNAL_ENTRY.match(line).group(3)), line
+
+
+def test_interpreting_flags_references_match_the_methodology():
+    """The guide's short reference list repeats methodology entries word for word."""
+    entries = {
+        l for l in _reference_section(METHODOLOGY.read_text(encoding="utf-8")).splitlines() if l.startswith("- ")
+    }
+    guide = ROOT / "docs" / "interpreting_flags.md"
+    differ = [
+        l for l in _reference_section(guide.read_text(encoding="utf-8")).splitlines()
+        if l.startswith("- ") and l not in entries
+    ]
+    assert not differ, differ
