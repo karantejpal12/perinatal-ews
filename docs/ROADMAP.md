@@ -107,7 +107,11 @@ Common maternal and child health measures beyond the current four. Most are shar
 - [x] Complete the remaining short references in the methodology (Brown et al. 2020, Gilbert et al. 2022 and Ahrens et al. 2021 lacked full author lists, titles or volume and page numbers), checked against the journals; `tests/test_references.py` now checks that every journal entry has a title, volume and pages or a DOI. (2026-12-08)
 - [x] Complete the two National Vital Statistics Reports entries in the methodology's reference list (Gregory et al. 2019 and Martin et al. 2013 lacked the full author list, volume and number): both now give every author, the volume and number and a link to the report, checked against the NCHS reports and CDC Stacks, in the methodology and in interpreting flags; `tests/test_references.py` checks that every NVSR entry has a volume, number and link and that the interpreting-flags references match the methodology word for word. (2026-12-09)
 - [ ] Frequently asked questions.
-- [ ] Docstrings for every public function, one module at a time (`detect`, `pooling`, `latest`, `outlook`, `context`).
+- [x] Docstrings, `detect`: `detect` documents its input, every configuration setting it reads, its defaults and every output column (with the sign of `z` and the sort order); `benjamini_hochberg` and `indicator_model` explain what they compute, with runnable examples. `tests/test_docstrings.py` checks that every public function in a documented module has a docstring, runs the examples, and checks that the columns and settings listed match what `detect` returns and reads. (2026-12-10)
+- [ ] Docstrings, `pooling`: inputs, outputs and columns of each public function; add the module to `DOCUMENTED` in `tests/test_docstrings.py`.
+- [ ] Docstrings, `latest`: as for `pooling` (`month_name` has none).
+- [ ] Docstrings, `outlook`: as for `pooling`.
+- [ ] Docstrings, `context`: as for `pooling` (`load_context` has none).
 - [ ] `CONTRIBUTING.md`: running the tests, reporting a data issue, proposing an indicator.
 - [ ] Issue templates for bug reports, data questions and indicator requests.
 

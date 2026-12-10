@@ -39,7 +39,17 @@ MODELS = ("binomial", "count")
 
 
 def indicator_model(spec: dict) -> str:
-    """The indicator's outcome model: "binomial" (share of births, default) or "count" (per population)."""
+    """The indicator's outcome model: "binomial" (share of births, default) or "count" (per population).
+
+    `spec` is the indicator's block from the config's ``indicators`` section; its optional ``model``
+    key chooses the model. Raises ValueError for any other value, so a typo in the config stops the
+    run instead of silently scoring a count per population as a share of births.
+
+    >>> indicator_model({"label": "Low birth weight"})
+    'binomial'
+    >>> indicator_model({"model": "count"})
+    'count'
+    """
     model = spec.get("model", "binomial")
     if model not in MODELS:
         raise ValueError(f"unknown model {model!r}; expected one of {', '.join(MODELS)}")
@@ -47,6 +57,16 @@ def indicator_model(spec: dict) -> str:
 
 
 def benjamini_hochberg(p: np.ndarray) -> np.ndarray:
+    """Benjamini-Hochberg q-values (false discovery rate) for an array of p-values.
+
+    The q-value of the i-th smallest of m p-values is min over j >= i of p_(j) * m / j, capped at 1:
+    the smallest false discovery rate at which that test would be declared a discovery. Missing
+    p-values (NaN; counties with no score) are left out of m and returned as NaN, so they neither
+    count as tests nor change the other q-values. Returns an array the same length as `p`.
+
+    >>> benjamini_hochberg([0.01, 0.04, 0.03, float("nan")]).round(3).tolist()
+    [0.03, 0.04, 0.04, nan]
+    """
     p = np.asarray(p, dtype=float)
     q = np.full_like(p, np.nan)
     ok = ~np.isnan(p)
@@ -207,7 +227,47 @@ def detect(
     target_year: int | None = None,
     subgroups: list[str] | None = None,
 ) -> pd.DataFrame:
-    """Run early-warning detection for every indicator (and subgroup) in a tidy table."""
+    """Run early-warning detection for every indicator (and subgroup) in a tidy table.
+
+    Parameters
+    ----------
+    tidy:
+        A table in the tidy schema (`perinatal_ews.schema`): one row per indicator, area, year and
+        subgroup, with ``numerator`` and ``denominator`` (missing where suppressed). Areas may be
+        counties or states; each indicator and subgroup is scored separately, and its peers are
+        all the other areas in the same slice.
+    config:
+        The parsed configuration. From ``detection`` it uses ``baseline_years``, ``guard_years``
+        (default 1), ``adjust_for_reference_trend``, ``watch_z``, ``alert_q``,
+        ``min_relative_risk_watch``, ``min_relative_risk_alert``, ``min_numerator_reliable`` and
+        ``min_numerator_shown``; from ``indicators`` each indicator's ``direction``
+        (``lower_is_worse`` reverses the direction of harm) and ``model`` (see `indicator_model`).
+        An indicator missing from ``indicators`` is scored as a share of births where higher is
+        worse.
+    target_year:
+        The year to score; defaults to the latest year in `tidy`. Year T-1 is also scored, for
+        ``z_prev_year`` and ``sustained``.
+    subgroups:
+        Subgroups to score; defaults to the total (``"All"``) only. Other subgroups in `tidy` are
+        ignored.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per indicator, subgroup and area, with columns ``indicator``, ``subgroup``,
+        ``geo_id``, ``geo_name``, ``state``, ``year``, ``observed``, ``births``, ``rate``,
+        ``baseline_rate``, ``shrunk_baseline_rate``, ``expected``, ``expected_rate``,
+        ``relative_risk``, ``excess_cases``, ``z``, ``peer_rate``, ``peer_drift``,
+        ``prior_strength``, ``extra_variance_tau2``, ``z_prev_year``, ``apc``, ``p_value``,
+        ``q_value``, ``level``, ``sustained`` and ``reliable``; each is defined in
+        docs/data_dictionary.md (``detections.csv``). For count indicators, ``births`` and
+        ``expected`` refer to the population and expected events. ``z`` is signed as
+        observed minus expected, whatever the direction of harm; ``p_value``, the relative-risk
+        floors and ``sustained`` use the direction of harm. ``level`` is an ordered categorical
+        (alert, watch, stable, insufficient data), and rows are sorted by ``level``, then
+        ``q_value``, then ``z`` (largest first). An empty DataFrame (no columns) is returned when
+        no slice matches `subgroups`.
+    """
     det = config["detection"]
     target_year = int(target_year or tidy["year"].max())
     subgroups = subgroups or [TOTAL_SUBGROUP]
