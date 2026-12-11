@@ -60,10 +60,40 @@ DEFAULT_COMBINE = {
 def to_state(tidy: pd.DataFrame) -> pd.DataFrame:
     """Sum county rows to states. A state-year is missing if any of its county rows is missing.
 
-    If the table has the `unknown` column (births with the item unknown or not
-    stated), it is summed too, and is missing for a state-year if any county's
-    unknown count is missing, so the missing-data sensitivity check also runs
-    at state level. The same applies to `unknown_as_case`.
+    Parameters
+    ----------
+    tidy:
+        A table in the tidy schema (`perinatal_ews.schema`) with ``state``, ``year``,
+        ``indicator``, ``subgroup``, ``numerator`` and ``denominator``; other columns (county
+        ``geo_id`` and ``geo_name``, rates, context) are dropped. Each indicator and subgroup
+        is summed separately.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per state, year, indicator and subgroup, with columns ``geo_id``, ``geo_name``,
+        ``state``, ``year``, ``indicator``, ``subgroup``, ``numerator`` and ``denominator``,
+        followed by ``unknown`` and ``unknown_as_case`` when `tidy` has them. ``geo_id`` is the
+        state code and ``geo_name`` the state name (the code itself if it is not a US state or
+        DC). ``numerator`` is missing for a state-year if any of its county numerators is
+        missing (a suppressed county hides its count, so the state total is unknown); the
+        ``denominator`` is the sum of the counties that have one.
+
+        If the table has the ``unknown`` column (births with the item unknown or not stated),
+        it is summed too, and is missing for a state-year if any county's unknown count is
+        missing, so the missing-data sensitivity check also runs at state level. The same
+        applies to ``unknown_as_case``.
+
+    Examples
+    --------
+    >>> counties = pd.DataFrame({
+    ...     "geo_id": ["01001", "01003", "02020"], "geo_name": ["A", "B", "C"],
+    ...     "state": ["AL", "AL", "AK"], "year": 2024, "indicator": "preterm",
+    ...     "subgroup": "All", "numerator": [10.0, None, 7.0], "denominator": [100.0, 200.0, 80.0]})
+    >>> to_state(counties)[["geo_id", "geo_name", "numerator", "denominator"]]
+      geo_id geo_name  numerator  denominator
+    0     AK   Alaska        7.0         80.0
+    1     AL  Alabama        NaN        300.0
     """
     tidy = tidy.copy()
     extra = [c for c in ("unknown", "unknown_as_case") if c in tidy.columns]
@@ -108,7 +138,59 @@ def pooled_estimates(tidy: pd.DataFrame, window: int = 3, unavailable_years: lis
                      min_events: int = 20, count_indicators=None) -> pd.DataFrame:
     """Pooled rate per place, group, indicator and window. Suppressed or missing years are skipped and listed.
 
-    Indicators in `count_indicators` get exact Poisson (gamma) intervals instead of Wilson intervals.
+    Parameters
+    ----------
+    tidy:
+        A tidy table with ``geo_id``, ``geo_name``, ``state``, ``year``, ``indicator``,
+        ``subgroup``, ``numerator`` and ``denominator`` (missing where suppressed), for example
+        from `to_state` or `add_combined_groups`. A year counts as having data for a place,
+        group and indicator only when both its numerator and denominator are present.
+    window:
+        Years per window (default 3). Without `fill_window`, windows are consecutive calendar
+        years and end in every year from the first year of the data plus ``window - 1`` to the
+        last; with it, a window ends in every year from the data's ``window``-th year.
+    unavailable_years:
+        Years known not to be collected (for example a survey year); they are skipped and
+        listed in ``years_unavailable`` rather than ``years_missing_or_suppressed``.
+    fill_window:
+        If true, reach further back from each end year, skipping years without data, until
+        `window` years are found or `max_span` years have been searched.
+    max_span:
+        With `fill_window`, the most calendar years a window may span (default 6).
+    min_years:
+        Fewer years with data than this give no rate (status "too few years with data");
+        defaults to ``window - 1`` (at least 1).
+    min_events:
+        Events needed for a rate to be "reliable" (default 20, the NCHS threshold); 10 to
+        ``min_events - 1`` events are "unreliable", fewer than 10 "suppressed".
+    count_indicators:
+        Indicators that are counts per population (``model: count``); they get exact
+        Poisson (gamma) intervals instead of Wilson intervals.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per place, indicator, group and window, sorted by place, indicator, group and
+        window end, with columns ``geo_id``, ``geo_name``, ``state``, ``indicator``,
+        ``subgroup``, ``window`` (``"start-end"``), ``window_end``, ``years_used``,
+        ``years_unavailable``, ``years_missing_or_suppressed`` (years as comma-separated
+        text, empty when none), ``n_years``, ``numerator``, ``denominator``, ``rate``,
+        ``ci_low``, ``ci_high`` and ``status``; each is defined in docs/data_dictionary.md
+        (``pooled_estimates.csv``). Skipped years are never counted as zero. ``numerator``,
+        ``denominator``, ``rate`` and the interval are missing when fewer than `min_years`
+        years have data. An empty DataFrame (no columns) is returned when no window fits the
+        data, for example fewer years than `window` without `fill_window`.
+
+    Examples
+    --------
+    Three years of a group, the middle one suppressed:
+
+    >>> t = pd.DataFrame({"geo_id": "AK", "geo_name": "Alaska", "state": "AK",
+    ...                   "indicator": "preterm", "subgroup": "Samoan", "year": [2022, 2023, 2024],
+    ...                   "numerator": [12.0, None, 15.0], "denominator": [100.0, 110.0, 120.0]})
+    >>> r = pooled_estimates(t, window=3).iloc[0]
+    >>> r["window"], r["years_used"], r["years_missing_or_suppressed"], float(r["numerator"]), r["status"]
+    ('2022-2024', '2022,2024', '2023', 27.0, 'reliable')
     """
     unavailable = set(int(y) for y in (unavailable_years or []))
     min_years = min_years or max(1, window - 1)
@@ -156,6 +238,36 @@ def add_combined_groups(tidy: pd.DataFrame, combine: dict | None = None) -> pd.D
     is missing too (a suppressed cell hides a value from 1 to 9, so the sum is
     unknown). Combined groups already present in the data, for example requested
     directly from CDC WONDER, are kept as they are and not recomputed.
+
+    Parameters
+    ----------
+    tidy:
+        A tidy table with ``geo_id``, ``geo_name``, ``state``, ``year``, ``indicator``,
+        ``subgroup``, ``numerator`` and ``denominator``, one subgroup per group.
+    combine:
+        Combined-group label mapped to its member subgroups; defaults to `DEFAULT_COMBINE`
+        (Native Hawaiian or Other Pacific Islander, Asian, Asian or Pacific Islander). Members
+        not in the data are ignored, and a combination with fewer than two members present
+        is not added. A member that has no row for a place, year and indicator makes the
+        combined count missing there, as a suppressed one does.
+
+    Returns
+    -------
+    pandas.DataFrame
+        `tidy` (a copy) with the combined rows appended. Combined rows have only the columns
+        ``geo_id``, ``geo_name``, ``state``, ``year``, ``indicator``, ``subgroup`` (the label),
+        ``numerator`` and ``denominator``; other columns are missing for them.
+
+    Examples
+    --------
+    >>> t = pd.DataFrame({"geo_id": "HI", "geo_name": "Hawaii", "state": "HI", "indicator": "preterm",
+    ...                   "year": [2023, 2023, 2024, 2024], "subgroup": ["Samoan", "Hawaiian"] * 2,
+    ...                   "numerator": [8.0, 15.0, None, 14.0], "denominator": [90.0, 160.0, 95.0, 150.0]})
+    >>> out = add_combined_groups(t, {"NHOPI (combined)": ["Samoan", "Hawaiian"]})
+    >>> out[out["subgroup"] == "NHOPI (combined)"][["year", "numerator", "denominator"]]
+       year  numerator  denominator
+    4  2023       23.0        250.0
+    5  2024        NaN        245.0
     """
     combine = combine if combine is not None else DEFAULT_COMBINE
     present = set(tidy["subgroup"].unique())
@@ -179,7 +291,39 @@ def add_combined_groups(tidy: pd.DataFrame, combine: dict | None = None) -> pd.D
 
 def choose_reported(pooled: pd.DataFrame, combine: dict | None = None) -> pd.DataFrame:
     """For each estimate, say what to report: itself if reliable, otherwise the first reliable
-    combined group it belongs to (in the order given), otherwise "insufficient data"."""
+    combined group it belongs to (in the order given), otherwise "insufficient data".
+
+    Parameters
+    ----------
+    pooled:
+        The output of `pooled_estimates` (on a table that includes the combined groups, from
+        `add_combined_groups`).
+    combine:
+        The same combinations given to `add_combined_groups`; defaults to `DEFAULT_COMBINE`.
+        Their order sets which combined group is tried first. A combined group counts only
+        if it is reliable for the same place, indicator and window.
+
+    Returns
+    -------
+    pandas.DataFrame
+        A copy of `pooled` with two columns added: ``combined_from``, the member groups of a
+        combined group joined by ``" + "`` (empty for other groups), and ``report_as``, the
+        group whose estimate to report (``subgroup`` itself, a combined group's label, or
+        ``"insufficient data"``); see docs/data_dictionary.md (``pooled_estimates.csv``).
+
+    Examples
+    --------
+    >>> p = pd.DataFrame({"geo_id": "HI", "indicator": "preterm", "window": "2022-2024",
+    ...                   "subgroup": ["Samoan", "Hawaiian", "Chinese", "NHOPI (combined)"],
+    ...                   "status": ["unreliable (<20 events)", "reliable",
+    ...                              "suppressed (<10 events)", "reliable"]})
+    >>> choose_reported(p, {"NHOPI (combined)": ["Samoan", "Hawaiian"]})[["subgroup", "report_as"]]
+               subgroup          report_as
+    0            Samoan   NHOPI (combined)
+    1          Hawaiian           Hawaiian
+    2           Chinese  insufficient data
+    3  NHOPI (combined)   NHOPI (combined)
+    """
     combine = combine if combine is not None else DEFAULT_COMBINE
     p = pooled.copy()
     p["combined_from"] = p["subgroup"].map({k: " + ".join(v) for k, v in combine.items()}).fillna("")
@@ -203,14 +347,32 @@ def choose_reported(pooled: pd.DataFrame, combine: dict | None = None) -> pd.Dat
 
 
 def combine_small_groups(pooled: pd.DataFrame, combine: dict | None = None, min_events: int = 20) -> pd.DataFrame:
-    """Backward-compatible wrapper: decide what to report for already pooled estimates."""
+    """Backward-compatible wrapper: decide what to report for already pooled estimates.
+
+    The same as ``choose_reported(pooled, combine)``. `min_events` is ignored: reliability
+    is set when pooling (`pooled_estimates`' `min_events`) and read from ``status``.
+    """
     return choose_reported(pooled, combine)
 
 
 def small_numbers_analysis(tidy: pd.DataFrame, window: int = 3, unavailable_years: list[int] | None = None,
                            fill_window: bool = False, combine: dict | None = None, min_events: int = 20,
                            count_indicators=None):
-    """Combine groups year by year, pool years, choose what to report and compare windows."""
+    """Combine groups year by year, pool years, choose what to report and compare windows.
+
+    This is what ``perinatal-ews pooled`` runs. It calls `add_combined_groups` (with
+    `combine`), `pooled_estimates` (with `window`, `unavailable_years`, `fill_window`,
+    `min_events` and `count_indicators`; `max_span` and `min_years` at their defaults),
+    `choose_reported` and `compare_windows`. Arguments are as described there; `tidy` is a
+    tidy table at state (or any) level, for example from `to_state`.
+
+    Returns
+    -------
+    tuple of pandas.DataFrame
+        ``(pooled, comparison)``: the pooled estimates with ``combined_from`` and ``report_as``
+        (written as ``pooled_estimates.csv``), and the latest window compared with the
+        previous one (``pooled_comparison.csv``, columns `COMPARISON_COLUMNS`).
+    """
     t = add_combined_groups(tidy, combine)
     p = pooled_estimates(t, window=window, unavailable_years=unavailable_years, fill_window=fill_window,
                          min_events=min_events, count_indicators=count_indicators)
@@ -229,6 +391,38 @@ def compare_windows(pooled: pd.DataFrame, window: int = 3, count_indicators=None
     For indicators in `count_indicators` (counts per population) the log rate ratio's variance is
     1/a + 1/b, without the binomial -1/n terms. With no previous window to compare (data covering
     fewer than two windows), the result has the columns and no rows, so it is written with a header.
+
+    Parameters
+    ----------
+    pooled:
+        The output of `pooled_estimates` (with or without `choose_reported`'s columns).
+    window:
+        The window length used when pooling; the previous window is the one ending `window`
+        years before the latest window's end, so the two do not overlap.
+    count_indicators:
+        Indicators that are counts per population (see above).
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per place, indicator and group that has both windows, with the columns in
+        `COMPARISON_COLUMNS`: ``geo_id``, ``geo_name``, ``state``, ``indicator``, ``subgroup``,
+        ``latest_window``, ``latest_rate``, ``previous_window``, ``previous_rate``,
+        ``rate_ratio``, ``ci_low``, ``ci_high``, ``change`` and ``latest_years_missing``; each
+        is defined in docs/data_dictionary.md (``pooled_comparison.csv``). The rate ratio and
+        its 95% interval are given only when both windows are reliable; ``change`` is
+        ``"higher"`` or ``"lower"`` when the whole interval is above or below 1, ``"no clear
+        change"`` otherwise, and ``"not compared (an estimate is not reliable)"`` when either
+        window is not reliable.
+
+    Examples
+    --------
+    >>> t = pd.DataFrame({"geo_id": "AK", "geo_name": "Alaska", "state": "AK", "indicator": "preterm",
+    ...                   "subgroup": "All", "year": range(2019, 2025),
+    ...                   "numerator": [100.0] * 3 + [150.0] * 3, "denominator": 1000.0})
+    >>> c = compare_windows(pooled_estimates(t, window=3), window=3).iloc[0]
+    >>> c["latest_window"], c["previous_window"], round(float(c["rate_ratio"]), 2), c["change"]
+    ('2022-2024', '2019-2021', 1.5, 'higher')
     """
     count_indicators = set(count_indicators or [])
     rows = []
