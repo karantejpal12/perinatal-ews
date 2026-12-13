@@ -43,3 +43,33 @@ No. It is population surveillance that points local teams to where a closer look
 ### Can I run it on my own data?
 
 Yes. CDC WONDER exports can be converted with `perinatal-ews ingest-wonder`, and any other source works once it is in the tidy format of one row per area, year, indicator and subgroup with a numerator and denominator. See [using real data](../README.md#using-real-data-cdc-wonder), or try the demo on synthetic data first with `perinatal-ews demo`.
+
+## The explorer and the AI assistant
+
+### What do the map options show?
+
+The "Map shows" list is grouped by the period each option covers. **This year, by state** (updated monthly from CDC's provisional data): *Status so far this year* compares each state's births in the months so far with the same months of earlier years, and *Chance the full year is flagged* shows the outlook (see below). **2024 in detail, by county** (final data, the 578 counties with 100,000 or more residents): *Status in 2024* is the alert, watch or stable result; *Compared with similar counties* says whether a county's 2022–2024 rate is higher or lower than a model predicts for counties with similar health, social and access measures; *Persistently among the highest* counts the years from 2020 to 2024 a county was in the highest fifth; *County type* groups counties with similar profiles; *Drug overdose deaths* and *Need and access* give context for planning; *Unusual data check* marks county-years whose records look atypical and are worth checking with the data provider. **2025 forecast, by county**: *Chance of a 2025 flag* (see below). Grey means not scored, or for overdose deaths no published count (counts of 1 to 9 are suppressed, so grey is not zero). See [county context](county_context.md), [county types](ml_methods.md#county-types-clustering) and the [data-quality check](ml_methods.md#data-quality-check-anomaly-detection).
+
+### What does the "chance of a 2025 flag" mean?
+
+It is a gradient-boosted tree model's estimate of the chance that a county's result for an indicator is flagged (alert or watch) next year, from recent rates, trends, detection scores, county size, payer mix and state-wide changes. It was tested forward in time, on years it had not seen. In that test it was well calibrated where most flags occur: in the fifth of county results with the highest predicted risk, the average prediction was 24.8% and 23.6% were flagged. In the lower four fifths it under-predicted by 1 to 2 percentage points, so a low figure does not mean no risk. It is least reliable for small counties. Each county's "How this was calculated" panel shows the calibration beside its figure. See the [forecast validation](validation.md#next-year-forecast) and the [model card](model_card.md).
+
+### What is the outlook, and why can it differ from the status so far?
+
+The outlook projects each state's full-year rate from the months so far and how the rest of the year has usually differed from the first months in that state, simulates the rest of the year many times and passes every simulated year through the same detection rules. The 80% range holds the middle 80% of simulated full-year rates, and the chance of a flag is the share of simulations ending in an alert or watch. In a backtest that used only January to September of 2021–2025, the 80% ranges contained the actual full-year rate 83.4% of the time. The outlook can differ from the status so far because, with more months of births, a gap of the same size becomes statistically clearer, and the rest of the year does not always follow the first months. See the [outlook validation](validation.md#full-year-outlook).
+
+### How does the AI assistant check its figures?
+
+The assistant answers only from six data tools that read the published results, and each lookup is shown above the answer. After every answer, each figure in it is compared with all the values the tools returned in that turn: it counts as matched if it equals one of them rounded to 0 to 3 decimals, either as given or as a percentage. Years and whole numbers up to 12 are not checked. Figures that cannot be matched are listed under the answer. The check confirms that a number exists in the looked-up data, not that it belongs to the right county or indicator, so confirm important figures on the county pages. See [the AI assistant](ai_assistant.md#guardrails).
+
+### Do I need an API key?
+
+Only for the Ask AI tab. The map, county pages, state view, plain-language briefs and "Run on your data" need no key and no account. The Ask AI tab uses your own Anthropic API key, and its use is billed to the key holder by Anthropic. The [MCP server](mcp_server.md) runs inside an AI assistant you already use, so it needs no key from perinatal-ews.
+
+### Where does my API key go?
+
+Only from your browser to Anthropic (`api.anthropic.com`); the site has no server and never sees it. The key is kept for the browser tab unless you tick "Remember on this device", and "Remove key" deletes it from both. Questions and answers are not stored by perinatal-ews. See [privacy](ai_assistant.md#guardrails).
+
+### Can the assistant analyse my own data?
+
+No. It covers only the published results. To analyse your own file, use the "Run on your data" tab, which runs the full tool inside your browser without uploading the file, or install the Python package.
