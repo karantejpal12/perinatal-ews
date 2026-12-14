@@ -12,11 +12,11 @@ import re
 import pandas as pd
 import pytest
 
-from perinatal_ews import pooling, synthetic
+from perinatal_ews import latest, pooling, synthetic
 from perinatal_ews.config import load_config
 from perinatal_ews.detect import detect
 
-DOCUMENTED = ["perinatal_ews.detect", "perinatal_ews.pooling"]
+DOCUMENTED = ["perinatal_ews.detect", "perinatal_ews.pooling", "perinatal_ews.latest"]
 
 
 def _public(module):
@@ -122,3 +122,79 @@ def test_small_numbers_analysis_matches_its_documented_steps():
     steps = pooling.choose_reported(pooling.pooled_estimates(pooling.add_combined_groups(tidy), window=3))
     pd.testing.assert_frame_equal(p, steps)
     pd.testing.assert_frame_equal(c, pooling.compare_windows(steps, window=3))
+
+
+def _section(doc: str, start: str, end: str | None = None) -> set[str]:
+    part = doc.split(start, 1)[1]
+    if end:
+        part = part.split(end, 1)[0]
+    return set(re.findall(r"``(\w+)``", part))
+
+
+@pytest.fixture(scope="module")
+def latest_run(tmp_path_factory):
+    from test_pipeline import _synthetic_state_feed
+
+    prov, base = _synthetic_state_feed()
+    meta = {"ytd_year": 2026, "ytd_through_month": 8, "latest_month_available": "2026-08",
+            "latest_month_completeness": 0.99, "excluded_latest_month": False,
+            "provisional_years": [2025, 2026], "fetched_at": "2026-10-14", "sources": {}}
+    out = tmp_path_factory.mktemp("latest")
+    return prov, base, latest.run_latest(prov, base, meta, load_config(), out), out
+
+
+def test_build_tidy_docstring_names_every_output_column(latest_run):
+    prov, base, _, _ = latest_run
+    t, _ = latest.build_tidy(prov, base, 8)
+    returns = inspect.getdoc(latest.build_tidy).split("Returns", 1)[1].split("Examples", 1)[0]
+    assert set(re.findall(r"``(\w+)``", returns)) == set(t.columns)
+
+
+def test_compare_to_recent_docstring_names_every_output_column(latest_run):
+    prov, _, res, _ = latest_run
+    assert not res["race"].empty
+    out = latest.compare_to_recent(prov, 2026, [2023, 2024, 2025])
+    assert _documented_columns(inspect.getdoc(latest.compare_to_recent)) == set(out.columns)
+
+
+def test_choose_months_docstring_names_every_key_it_returns():
+    mb = pd.DataFrame({"year": [2025] * 3 + [2026] * 3, "month": [1, 2, 3] * 2, "births": [300] * 6})
+    doc = inspect.getdoc(latest.choose_months)
+    assert _section(doc, "Returns", "Raises") >= set(latest.choose_months(mb))
+
+
+def test_run_latest_docstring_names_its_results_and_metadata(latest_run):
+    _, _, res, out = latest_run
+    doc = inspect.getdoc(latest.run_latest)
+    returns = _section(doc, "Returns")
+    assert set(res) <= returns and set(res["meta"]) <= returns
+    assert set(res["meta"]["counts"]) <= returns
+    written = {p.name for p in out.iterdir()}
+    assert written == {"state_detections_ytd.csv", "state_detections_2025_provisional.csv",
+                       "state_race_ytd.csv", "latest_meta.json"}
+    listed = set(re.findall(r"``(\w+\.(?:csv|json))``", doc.split("Writes", 1)[1].split("Returns", 1)[0]))
+    assert {n.replace("2025", "YYYY") for n in written} == listed
+
+
+def test_run_latest_docstring_names_every_meta_key_it_reads():
+    source = inspect.getsource(latest.run_latest)
+    read = set(re.findall(r'meta(?:\[|\.get\()"(\w+)"', source))
+    listed = _section(inspect.getdoc(latest.run_latest), "meta:", "config:")
+    assert read and read <= listed, f"meta keys read but not documented: {sorted(read - listed)}"
+
+
+def test_explorer_payload_docstring_names_every_key(latest_run):
+    _, _, res, _ = latest_run
+    before = dict(res["meta"])
+    p = latest.explorer_payload(res)
+    assert res["meta"] == before                     # the result is not changed
+    doc = _section(inspect.getdoc(latest.explorer_payload), "Returns")
+    keys = {"states_data"}
+    for st in p["states_data"].values():
+        keys |= set(st)
+        for e in st["ind"].values():
+            keys |= set(e)
+        for rows in st["race"].values():
+            for r in rows:
+                keys |= set(r)
+    assert keys <= doc, f"undocumented keys: {sorted(keys - doc)}"
