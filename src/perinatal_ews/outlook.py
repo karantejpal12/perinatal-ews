@@ -83,7 +83,43 @@ def _link_var(n, d, count):
 def remaining_table(ytd: pd.DataFrame, full: pd.DataFrame, count_indicators=()) -> pd.DataFrame:
     """January-to-m and remaining-months counts for every state, indicator and complete year.
 
-    Indicators in `count_indicators` (counts per population) use the log rate instead of the log-odds.
+    Only state totals (``subgroup`` "All") are used. A state-year is kept when all four counts
+    are present, the remaining denominator is positive and the remaining numerator is not
+    negative (the year-to-date and full-year files can disagree slightly); other rows are left
+    out, so a year that is not yet complete (no full-year row) never appears.
+
+    Parameters
+    ----------
+    ytd:
+        Tidy counts for January to *m* of each year (columns ``geo_id``, ``geo_name``,
+        ``state``, ``indicator``, ``year``, ``subgroup``, ``numerator``, ``denominator``), as
+        `perinatal_ews.latest.build_tidy` returns with ``"ytd"``.
+    full:
+        Tidy counts for whole years, in the same layout (`build_tidy` with ``"full"``).
+    count_indicators:
+        Indicators that are counts per population; they use the log rate instead of the
+        log-odds.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per state, indicator and complete year, with ``geo_id``, ``geo_name``,
+        ``state``, ``indicator``, ``year``; the counts ``numerator_ytd``, ``denominator_ytd``,
+        ``numerator_full`` and ``denominator_full``; the remaining months' ``num_rem`` and
+        ``den_rem`` (full year minus January to *m*); ``lr_ytd`` and ``lr_rem``, the log-odds
+        (log rate for counts) of each part, with ½ added to the counts; ``d``, the seasonal
+        step ``lr_rem - lr_ytd``; ``births_ratio``, ``den_rem / denominator_ytd``; and
+        ``var_d``, the sampling variance of ``d``.
+
+    Examples
+    --------
+    >>> key = {"geo_id": "AK", "geo_name": "Alaska", "state": "AK", "indicator": "preterm_birth",
+    ...        "subgroup": "All", "year": 2024}
+    >>> ytd = pd.DataFrame([{**key, "numerator": 50.0, "denominator": 500.0}])
+    >>> full = pd.DataFrame([{**key, "numerator": 120.0, "denominator": 1000.0}])
+    >>> r = remaining_table(ytd, full).iloc[0]
+    >>> float(r["num_rem"]), float(r["den_rem"]), float(r["births_ratio"]), round(float(r["d"]), 3)
+    (70.0, 500.0, 1.0, 0.379)
     """
     a = ytd[ytd["subgroup"] == TOTAL_SUBGROUP][KEY + ["numerator", "denominator"]]
     b = full[full["subgroup"] == TOTAL_SUBGROUP][KEY + ["numerator", "denominator"]]
@@ -104,7 +140,57 @@ def remaining_table(ytd: pd.DataFrame, full: pd.DataFrame, count_indicators=()) 
 
 
 def seasonal_step(rem: pd.DataFrame, year: int, history: int = 5) -> pd.DataFrame:
-    """Shrunk typical seasonal step (d) and births ratio per state and indicator, from years before `year`."""
+    """Shrunk typical seasonal step (d) and births ratio per state and indicator, from years before `year`.
+
+    For each indicator, each year's national step (the mean ``d`` over states) is taken out,
+    so a state's deviation is its own step net of that year's national one. A state's mean
+    deviation is shrunk toward zero with the empirical-Bayes weight ``w = tau2 / (tau2 +
+    within / n)``, where ``tau2`` is the between-state variance of the mean deviations less
+    the average within-state variance over ``n``; when ``tau2`` is zero, every state gets the
+    national step. The projected step is the national mean step plus ``w`` times the state's
+    mean deviation.
+
+    Parameters
+    ----------
+    rem:
+        The output of `remaining_table` (only ``geo_id``, ``indicator``, ``year``, ``d`` and
+        ``births_ratio`` are read).
+    year:
+        The year being projected; only years from ``year - history`` to ``year - 1`` are used.
+    history:
+        Number of earlier years to learn from.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per state and indicator with any of those years: ``geo_id``, ``indicator``,
+        ``dev_mean`` (mean deviation from the national step), ``n`` (years used), ``within``
+        (variance of the state's deviations across years; missing with one year), ``br`` (mean
+        births ratio over the state's last three rows of those years in `rem`, which are its
+        three latest years when `rem` is in year order, as with the monthly update's data), ``w`` (shrinkage weight,
+        0 to 1) and ``d_hat`` (projected seasonal step).
+
+    Raises
+    ------
+    ValueError
+        If `rem` has no rows in those years.
+
+    Examples
+    --------
+    A state whose remaining months are consistently worse than the national pattern keeps
+    most of that difference:
+
+    >>> rem = pd.DataFrame({"geo_id": ["AK"] * 3 + ["HI"] * 3, "indicator": "preterm_birth",
+    ...                     "year": [2021, 2022, 2023] * 2,
+    ...                     "d": [0.25, 0.15, 0.20, 0.0, 0.05, -0.05],
+    ...                     "births_ratio": [0.5, 0.5, 0.5, 0.52, 0.5, 0.54]})
+    >>> s = seasonal_step(rem, 2024).set_index("geo_id")
+    >>> s[["n", "br", "w", "d_hat"]].round(3)
+            n    br      w  d_hat
+    geo_id
+    AK      3  0.50  0.969  0.197
+    HI      3  0.52  0.969  0.003
+    """
     h = rem[(rem["year"] < year) & (rem["year"] >= year - history)]
     rows = []
     for ind, g in h.groupby("indicator"):
@@ -133,7 +219,30 @@ def _deterministic(rem_or_ytd: pd.DataFrame, step: pd.DataFrame, count_indicator
 
 def error_components(rem: pd.DataFrame, years: list[int], history: int = 5,
                      count_indicators=()) -> pd.DataFrame:
-    """Projection errors for past years: national (shared within a year) and state components, by indicator."""
+    """Projection errors for past years: national (shared within a year) and state components, by indicator.
+
+    Each year in `years` is projected as `outlook` would have projected it, with the seasonal
+    step learned from the `history` years before it, and compared with what the remaining
+    months actually were.
+
+    Parameters
+    ----------
+    rem:
+        The output of `remaining_table`.
+    years:
+        Complete years to project; each needs at least one earlier year in `rem` (see
+        `seasonal_step`).
+    history, count_indicators:
+        As for `seasonal_step` and `remaining_table`.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per state, indicator and year: ``geo_id``, ``indicator``, ``year``, ``err``
+        (actual minus projected log-odds, or log rate, of the remaining months), ``num_rem``
+        and ``den_rem`` (the actual remaining counts) and ``samp_var`` (the sampling variance
+        of the actual remaining months' log-odds, which `variance_from_errors` removes).
+    """
     out = []
     for y in years:
         step = seasonal_step(rem, y, history)
@@ -147,7 +256,33 @@ def error_components(rem: pd.DataFrame, years: list[int], history: int = 5,
 
 
 def variance_from_errors(err: pd.DataFrame) -> dict:
-    """Per-indicator variance of the national and the state part of the projection error (sampling noise removed)."""
+    """Per-indicator variance of the national and the state part of the projection error (sampling noise removed).
+
+    The national part of a year's error is the mean error over states in that year; the state
+    part is the rest. ``var_national`` is the mean square of the national parts (0 with only
+    one year); ``var_state`` is the mean square of the state parts less the mean sampling
+    variance, floored at 0.
+
+    Parameters
+    ----------
+    err:
+        The output of `error_components` (``indicator``, ``year``, ``err`` and ``samp_var``
+        are read).
+
+    Returns
+    -------
+    dict
+        ``{indicator: {"var_national": float, "var_state": float}}``, as `simulate` reads it.
+
+    Examples
+    --------
+    >>> err = pd.DataFrame({"geo_id": ["AK", "HI"] * 3, "indicator": "preterm_birth",
+    ...                     "year": [2021, 2021, 2022, 2022, 2023, 2023],
+    ...                     "err": [0.05, 0.03, -0.02, -0.06, 0.01, 0.03], "samp_var": 0.0001})
+    >>> v = variance_from_errors(err)["preterm_birth"]
+    >>> round(v["var_national"], 6), round(v["var_state"], 6)
+    (0.0012, 0.0001)
+    """
     res = {}
     for ind, g in err.groupby("indicator"):
         nat = g.groupby("year")["err"].mean()
@@ -162,7 +297,42 @@ def simulate(ytd_now: pd.DataFrame, full_past: pd.DataFrame, step: pd.DataFrame,
              year: int, n_draws: int = 300, seed: int = 0) -> pd.DataFrame:
     """Simulate the full year `year` and run detection on each draw.
 
-    Remaining-month events are binomial for shares of births and Poisson for counts per population.
+    Each draw adds a national error (one per indicator, shared by all states) and a state error
+    to the projected log-odds (log rate for counts) of the remaining months, then draws the
+    remaining events: binomial for shares of births, Poisson for counts per population. The
+    remaining denominator is the projected one (year-to-date denominator times the state's
+    ``br``, rounded). The simulated full year is added to the earlier full years and passed
+    through `perinatal_ews.detect.detect` with `config`, exactly as the real year will be.
+
+    Parameters
+    ----------
+    ytd_now:
+        Tidy January-to-*m* counts including `year` (state totals are used; rows with a missing
+        count are left out).
+    full_past:
+        Tidy whole-year counts; years before `year` form detection's baseline.
+    step:
+        The output of `seasonal_step` for `year`; states and indicators without a step are
+        left out.
+    variances:
+        The output of `variance_from_errors`; an indicator missing from it gets no error
+        beyond binomial or Poisson noise.
+    config:
+        The detection configuration; its ``model: count`` indicators are simulated as counts.
+    year:
+        The year to simulate.
+    n_draws, seed:
+        Number of simulated years and the random seed (the same seed gives the same result).
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per state and indicator: ``geo_id``, ``geo_name``, ``state``, ``indicator``,
+        ``year``, ``rate_ytd`` (January to *m*), ``projected_rate`` (median simulated
+        full-year rate), ``projected_low80`` and ``projected_high80`` (10th and 90th
+        percentiles), ``p_flag`` (share of draws flagged as an alert or watch) and ``p_alert``
+        (share flagged as an alert). A draw in which detection does not score the state counts
+        as not flagged. These are the columns of ``outlook.csv`` in docs/data_dictionary.md.
     """
     rng = np.random.default_rng(seed)
     counts = _count_indicators(config)
@@ -238,6 +408,31 @@ def outlook(ytd: pd.DataFrame, full: pd.DataFrame, config: dict, year: int, back
 
     If January to m already covers the whole year, nothing is simulated: the outlook is the actual year
     (projected rate and range equal to the observed rate, flag probability 0 or 1).
+
+    Parameters
+    ----------
+    ytd:
+        Tidy January-to-*m* counts for every year, including `year`.
+    full:
+        Tidy whole-year counts for complete years (years before `year`).
+    config:
+        The detection configuration.
+    year:
+        The year to project.
+    backtest_years:
+        Complete years whose projection errors set the width of the range (see
+        `error_components`); each needs an earlier year in the data.
+    history:
+        Number of earlier years behind each seasonal step.
+    n_draws, seed:
+        As for `simulate`.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The columns of `simulate`: ``geo_id``, ``geo_name``, ``state``, ``indicator``,
+        ``year``, ``rate_ytd``, ``projected_rate``, ``projected_low80``, ``projected_high80``,
+        ``p_flag`` and ``p_alert``.
     """
     if _year_is_complete(ytd, full):
         return _complete_year(ytd, full, config, year)
@@ -260,6 +455,44 @@ def backtest(ytd: pd.DataFrame, full: pd.DataFrame, config: dict, years: list[in
 
     Baselines: "the full year will be flagged if the year so far is flagged" (a yes/no rule), and the
     year-so-far detection z-score in the harmful direction used as a ranking score.
+
+    Parameters
+    ----------
+    ytd, full, config, history:
+        As for `outlook`; `full` must include the years in `years`.
+    years:
+        Complete years to project and score. Each draw for year t uses seed ``seed + t``.
+    n_draws, seed:
+        As for `simulate`.
+    forward_only:
+        Learn the error variances only from years before t (see above).
+
+    Returns
+    -------
+    rows : pandas.DataFrame
+        One row per state, indicator and year for which detection on the actual full year
+        returned a row (an "insufficient data" level counts as not flagged):
+        the columns of `simulate`, plus ``actual_level`` and ``actual_rate`` (detection on the
+        actual full year), ``ytd_level`` (detection on January to *m*) and ``ytd_z`` (its
+        z-score, sign flipped for ``lower_is_worse`` indicators so higher is always worse).
+    summary : dict
+        ``years``; ``state_indicators`` (rows scored); ``full_year_flags`` (rows whose full
+        year was an alert or watch); ``interval80_coverage`` (share of actual rates inside the
+        80% range); ``outlook``, the ranking metrics of ``p_flag`` (``n``, ``positives``,
+        ``prevalence``, ``auroc``, ``auprc``, ``brier``, ``precision_top10pct`` and
+        ``recall_top10pct``; only ``n``, ``positives`` and missing ``auroc``, ``auprc`` and
+        ``brier`` when no year or every year was flagged); ``outlook_at_50pct`` and
+        ``year_so_far_flag`` (``sensitivity`` and ``precision`` of flagging when ``p_flag``
+        is at least 0.5, and of the year-so-far flag); ``brier_year_so_far_flag``;
+        ``variances`` (which years the error variances came from); and, when both outcomes
+        occur, ``year_so_far_z_score`` (``n``, ``auroc`` and ``auprc`` of ranking by
+        ``ytd_z``).
+
+    Raises
+    ------
+    ValueError
+        With `forward_only`, when a year has fewer than two complete years before it to learn
+        the error variances from.
     """
     counts = _count_indicators(config)
     rem = remaining_table(ytd, full, counts)
@@ -329,6 +562,23 @@ def outlook_with_backtest(ytd: pd.DataFrame, full: pd.DataFrame, config: dict, y
 
     When January to m already covers the whole year (data through December), nothing remains to project,
     so the backtest is skipped and the summary is None.
+
+    Parameters
+    ----------
+    ytd, full, config, year, backtest_years:
+        As for `outlook`; the backtest scores `backtest_years`.
+    months_known:
+        *m*, recorded in the summary.
+    n_draws, backtest_draws:
+        Simulations for the outlook and for each backtest year.
+
+    Returns
+    -------
+    outlook : pandas.DataFrame
+        As `outlook` returns (written to ``outlook.csv``).
+    summary : dict or None
+        The `backtest` summary with ``months_known`` added (written to
+        ``outlook_backtest.json``), or None when the year is complete.
     """
     ol = outlook(ytd, full, config, year, backtest_years, n_draws=n_draws)
     if _year_is_complete(ytd, full):
@@ -339,7 +589,26 @@ def outlook_with_backtest(ytd: pd.DataFrame, full: pd.DataFrame, config: dict, y
 
 
 def score_archived(archived: pd.DataFrame, actual: pd.DataFrame) -> dict:
-    """Score an outlook saved earlier against the completed year's detection results."""
+    """Score an outlook saved earlier against the completed year's detection results.
+
+    Parameters
+    ----------
+    archived:
+        An outlook as `outlook` returned it (for example a dated ``outlook.csv``).
+    actual:
+        `perinatal_ews.detect.detect` on the completed year (state totals are used); outlook
+        rows with no detection row for their state and indicator are left out.
+
+    Returns
+    -------
+    dict
+        ``state_indicators`` (rows scored), ``full_year_flags`` (alerts or watch flags in the
+        completed year), ``interval80_coverage`` (share of actual rates inside the saved 80%
+        range) and the ranking metrics of ``p_flag``: ``n``, ``positives``, ``prevalence``,
+        ``auroc``, ``auprc``, ``brier``, ``precision_top10pct`` and ``recall_top10pct``
+        (only ``n``, ``positives`` and missing ``auroc``, ``auprc`` and ``brier`` when no
+        state-indicator or every one was flagged).
+    """
     a = actual[actual["subgroup"] == TOTAL_SUBGROUP].set_index(["geo_id", "indicator"])
     k = list(zip(archived["geo_id"], archived["indicator"]))
     lv = pd.Series([a["level"].get(x) for x in k])

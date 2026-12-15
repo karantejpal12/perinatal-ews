@@ -12,11 +12,11 @@ import re
 import pandas as pd
 import pytest
 
-from perinatal_ews import latest, pooling, synthetic
+from perinatal_ews import latest, outlook, pooling, synthetic
 from perinatal_ews.config import load_config
 from perinatal_ews.detect import detect
 
-DOCUMENTED = ["perinatal_ews.detect", "perinatal_ews.pooling", "perinatal_ews.latest"]
+DOCUMENTED = ["perinatal_ews.detect", "perinatal_ews.pooling", "perinatal_ews.latest", "perinatal_ews.outlook"]
 
 
 def _public(module):
@@ -198,3 +198,86 @@ def test_explorer_payload_docstring_names_every_key(latest_run):
             for r in rows:
                 keys |= set(r)
     assert keys <= doc, f"undocumented keys: {sorted(keys - doc)}"
+
+
+@pytest.fixture(scope="module")
+def outlook_inputs():
+    from test_pipeline import _synthetic_state_feed
+
+    prov, base = _synthetic_state_feed()
+    ytd, _ = latest.build_tidy(prov, base, 8, "ytd")
+    full, _ = latest.build_tidy(prov, base, 8, "full")
+    full = full[full["year"] < 2026]
+    return ytd, full, outlook.remaining_table(ytd, full), load_config()
+
+
+def _returned_columns(func) -> set[str]:
+    return _section(inspect.getdoc(func), "Returns")
+
+
+def test_remaining_table_docstring_names_every_output_column(outlook_inputs):
+    _, _, rem, _ = outlook_inputs
+    assert not rem.empty and 2026 not in set(rem["year"])          # the incomplete year is left out
+    assert _returned_columns(outlook.remaining_table) == set(rem.columns)
+
+
+def test_seasonal_step_docstring_names_every_output_column(outlook_inputs):
+    _, _, rem, _ = outlook_inputs
+    step = outlook.seasonal_step(rem, 2026)
+    assert _section(inspect.getdoc(outlook.seasonal_step), "Returns", "Raises") == set(step.columns)
+    assert step["w"].between(0, 1).all()
+    with pytest.raises(ValueError):
+        outlook.seasonal_step(rem, 2010)                           # no earlier years, as documented
+
+
+def test_error_components_and_variances_match_their_docstrings(outlook_inputs):
+    _, _, rem, _ = outlook_inputs
+    err = outlook.error_components(rem, [2024, 2025])
+    assert _returned_columns(outlook.error_components) == set(err.columns)
+    v = outlook.variance_from_errors(err)
+    assert set(v) == set(rem["indicator"])
+    assert all(set(x) == {"var_national", "var_state"} and min(x.values()) >= 0 for x in v.values())
+
+
+def test_simulate_and_outlook_docstrings_name_every_output_column(outlook_inputs):
+    ytd, full, rem, cfg = outlook_inputs
+    sim = outlook.simulate(ytd, full, outlook.seasonal_step(rem, 2026),
+                           outlook.variance_from_errors(outlook.error_components(rem, [2024, 2025])),
+                           cfg, 2026, n_draws=3)
+    assert _returned_columns(outlook.simulate) == set(sim.columns)
+    ol = outlook.outlook(ytd, full, cfg, 2026, [2024, 2025], n_draws=3)
+    assert _returned_columns(outlook.outlook) == set(ol.columns) == set(sim.columns)
+
+
+def test_backtest_docstring_names_its_columns_and_summary_keys(outlook_inputs):
+    ytd, full, _, cfg = outlook_inputs
+    rows, summary = outlook.backtest(ytd, full, cfg, [2024, 2025], n_draws=3)
+    doc = inspect.getdoc(outlook.backtest)
+    rows_doc = _section(doc, "rows :", "summary :")
+    summary_doc = _section(doc, "summary :", "Raises")
+    added = rows_doc - {"lower_is_worse"}                         # "the columns of `simulate`, plus ..."
+    assert _returned_columns(outlook.simulate) | added == set(rows.columns)
+    keys = set(summary) | set(summary["outlook"]) | set(summary["outlook_at_50pct"])
+    keys |= set(summary.get("year_so_far_z_score", {}))
+    assert "year_so_far_z_score" in summary and keys <= summary_doc, sorted(keys - summary_doc)
+    with pytest.raises(ValueError):
+        outlook.backtest(ytd, full, cfg, [2018], n_draws=2, forward_only=True)
+
+
+def test_outlook_with_backtest_matches_its_docstring(outlook_inputs):
+    ytd, full, _, cfg = outlook_inputs
+    _, summary = outlook.outlook_with_backtest(ytd, full, cfg, 2026, [2024, 2025], 8, n_draws=2,
+                                               backtest_draws=2)
+    assert summary["months_known"] == 8
+    assert "months_known" in _section(inspect.getdoc(outlook.outlook_with_backtest), "summary :")
+    complete = full[full["year"] <= 2025]                          # January to December: nothing to project
+    _, none = outlook.outlook_with_backtest(complete, full[full["year"] < 2025], cfg, 2025, [2024], 12)
+    assert none is None
+
+
+def test_score_archived_docstring_names_every_key(outlook_inputs):
+    ytd, full, _, cfg = outlook_inputs
+    ol = outlook.outlook(ytd, full[full["year"] < 2025], cfg, 2025, [2023, 2024], n_draws=3)
+    scores = outlook.score_archived(ol, detect(full, cfg, target_year=2025))
+    assert scores["state_indicators"] == len(ol)
+    assert set(scores) <= _returned_columns(outlook.score_archived)
