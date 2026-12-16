@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from perinatal_ews import config as cfgmod
-from perinatal_ews.outlook import backtest, outlook, remaining_table
+from perinatal_ews.outlook import backtest, outlook, remaining_table, seasonal_step
 
 IND = "visits_per_person"
 STATES = [f"S{i:02d}" for i in range(30)]
@@ -53,6 +53,26 @@ def test_seasonal_step_is_on_the_log_rate_scale():
     # remaining-months rate / January-August rate is LATE / EARLY, whatever the level of the rate
     assert abs(rem["d"].mean() - np.log(LATE / EARLY)) < 0.01
     assert (rem["var_d"] > 0).all()
+
+
+def test_seasonal_step_births_ratio_uses_latest_years_whatever_the_row_order():
+    # The births ratio (remaining months' births over year-so-far births) changes from year to year;
+    # the outlook should use each state's three latest years, not its last three rows.
+    rows = []
+    for st in ["AA", "BB", "CC"]:
+        for year in range(2019, 2024):
+            rows.append({"geo_id": st, "indicator": IND, "year": year, "d": 0.1 + 0.01 * (year - 2019),
+                         "births_ratio": 0.40 + 0.05 * (year - 2019)})
+    rem = pd.DataFrame(rows)
+    expected = seasonal_step(rem, 2024).set_index("geo_id").sort_index()
+    assert np.allclose(expected["br"], (0.50 + 0.55 + 0.60) / 3)
+    for seed in range(5):
+        shuffled = rem.sample(frac=1, random_state=seed)
+        got = seasonal_step(shuffled, 2024).set_index("geo_id").sort_index()
+        pd.testing.assert_frame_equal(got[expected.columns], expected)
+    # Newest year first, the old code would have averaged 2019-2021 instead.
+    got = seasonal_step(rem.sort_values("year", ascending=False), 2024).set_index("geo_id")
+    assert np.allclose(got["br"], 0.55)
 
 
 def test_outlook_projects_rates_above_one_with_poisson_noise(cfg):

@@ -166,9 +166,8 @@ def seasonal_step(rem: pd.DataFrame, year: int, history: int = 5) -> pd.DataFram
         One row per state and indicator with any of those years: ``geo_id``, ``indicator``,
         ``dev_mean`` (mean deviation from the national step), ``n`` (years used), ``within``
         (variance of the state's deviations across years; missing with one year), ``br`` (mean
-        births ratio over the state's last three rows of those years in `rem`, which are its
-        three latest years when `rem` is in year order, as with the monthly update's data), ``w`` (shrinkage weight,
-        0 to 1) and ``d_hat`` (projected seasonal step).
+        births ratio over the state's three latest of those years, whatever the row order of
+        `rem`), ``w`` (shrinkage weight, 0 to 1) and ``d_hat`` (projected seasonal step).
 
     Raises
     ------
@@ -192,6 +191,7 @@ def seasonal_step(rem: pd.DataFrame, year: int, history: int = 5) -> pd.DataFram
     HI      3  0.52  0.969  0.003
     """
     h = rem[(rem["year"] < year) & (rem["year"] >= year - history)]
+    h = h.sort_values("year", kind="stable")          # so the births ratio uses each state's latest years
     rows = []
     for ind, g in h.groupby("indicator"):
         nat = g.groupby("year")["d"].mean()
