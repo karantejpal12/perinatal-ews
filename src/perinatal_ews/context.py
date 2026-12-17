@@ -54,6 +54,30 @@ OVERDOSE_YEARS = range(2020, 2025)
 
 
 def load_context(path: str | Path) -> pd.DataFrame:
+    """Read the county context table, indexed by five-digit county FIPS code.
+
+    Parameters
+    ----------
+    path:
+        The context CSV written by ``scripts/build_county_context.py``
+        (``data/context/county_context.csv``), or any path or file-like object
+        `pandas.read_csv` accepts. It needs a ``geo_id`` column; every other
+        column is kept as it is (the columns are listed in docs/county_context.md).
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per county, indexed by ``geo_id`` as text, padded with leading
+        zeros to five digits (so ``1001`` and ``01001`` both become ``01001``),
+        with the file's other columns unchanged.
+
+    Examples
+    --------
+    >>> import io
+    >>> ctx = load_context(io.StringIO("geo_id,bphigh\\n1001,35.2\\n"))
+    >>> list(ctx.index), float(ctx.at["01001", "bphigh"])
+    (['01001'], 35.2)
+    """
     ctx = pd.read_csv(path, dtype={"geo_id": str})
     ctx["geo_id"] = ctx["geo_id"].str.zfill(5)
     return ctx.set_index("geo_id")
@@ -74,6 +98,54 @@ def add_context_features(feats: pd.DataFrame, ctx: pd.DataFrame) -> pd.DataFrame
     Overdose rates are matched to the feature year so a model trained on year t
     never sees later information. Facility and hospital counts are a current
     snapshot (2026), applied to all years; this is noted in the model card.
+
+    Parameters
+    ----------
+    feats:
+        Forecast feature rows with at least ``geo_id``, ``year`` and ``births``
+        (one row per indicator, county and year, as `perinatal_ews.forecast`
+        builds them). It is not changed.
+    ctx:
+        The context table from `load_context`, indexed by ``geo_id``. A source
+        column that is missing gives a missing feature, not an error; a county
+        that is not in it gets missing values for every feature.
+
+    Returns
+    -------
+    pandas.DataFrame
+        A copy of `feats` with one column per name in ``CONTEXT_FEATURES``:
+
+        - the eleven ``STATIC_FEATURES`` (``ctx_high_blood_pressure``,
+          ``ctx_obesity``, ``ctx_diabetes``, ``ctx_smoking``, ``ctx_depression``,
+          ``ctx_uninsured``, ``ctx_poverty``, ``ctx_unemployment``,
+          ``ctx_no_high_school``, ``ctx_single_parent``, ``ctx_no_broadband``),
+          copied from their source columns and the same in every year;
+        - ``ctx_overdose_rate``, the overdose death rate for the row's year, or
+          for the nearest earlier year with a published rate (never a later
+          one; missing before 2020);
+        - ``ctx_overdose_change``, that rate minus the same for the year before
+          (missing when either is missing);
+        - ``ctx_moud_per_1k_births`` and ``ctx_preg_moud_per_1k_births``, the
+          counts in ``moud_facilities`` and ``preg_moud_medicaid_facilities``
+          per 1,000 births, where births is the largest ``births`` among the
+          county's rows for that year;
+        - ``ctx_births_per_ld_hospital``, those births divided by
+          ``ld_hospitals``, missing when the county has no labour and delivery
+          hospital.
+
+    Examples
+    --------
+    >>> ctx = pd.DataFrame({"bphigh": [35.0], "overdose_rate_2022": [40.0],
+    ...                     "overdose_rate_2023": [None], "moud_facilities": [3],
+    ...                     "preg_moud_medicaid_facilities": [1], "ld_hospitals": [2]},
+    ...                    index=pd.Index(["01001"], name="geo_id"))
+    >>> feats = pd.DataFrame({"geo_id": ["01001", "01001", "99999"], "year": [2023, 2024, 2024],
+    ...                       "births": [2000, 2500, 900]})
+    >>> out = add_context_features(feats, ctx)
+    >>> out[["ctx_high_blood_pressure", "ctx_overdose_rate", "ctx_overdose_change"]].to_numpy().tolist()
+    [[35.0, 40.0, 0.0], [35.0, 40.0, 0.0], [nan, nan, nan]]
+    >>> out[["ctx_moud_per_1k_births", "ctx_births_per_ld_hospital"]].to_numpy().tolist()[:2]
+    [[1.5, 1000.0], [1.2, 1250.0]]
     """
     out = feats.copy()
     have = out["geo_id"].isin(ctx.index)
@@ -114,7 +186,68 @@ def need_access(detections: pd.DataFrame, ctx: pd.DataFrame, forecast_scores: pd
 
     Counties with all three of signal, high burden and thin treatment access are
     marked priority "high". The output is a review list for programme planning,
-    not a ranking of need.
+    not a ranking of need. The cut-offs are quartiles (the tenth for delivery
+    capacity) of the counties in `detections`, so they change with the data.
+
+    Parameters
+    ----------
+    detections:
+        Detection results (`perinatal_ews.detect.detect`) for the target year,
+        with ``geo_id``, ``geo_name``, ``state``, ``indicator``, ``subgroup``,
+        ``level`` and ``births``. A flag (``level`` "alert" or "watch") in any
+        subgroup counts as a signal; the county's births are the largest
+        ``births`` among its total (``subgroup`` "All") rows.
+    ctx:
+        The context table from `load_context`. The columns read are the latest
+        ``overdose_rate_YYYY`` present (2020 to 2024), ``preg_moud_medicaid_facilities``,
+        ``ld_hospitals`` and ``hospitals_ld_status_unknown``; a missing column
+        leaves the concern it feeds unmet. A county with no hospital reporting
+        labour and delivery care counts as thin delivery capacity only when no
+        hospital's status is unknown.
+    forecast_scores:
+        Optional next-year forecast scores (``geo_id``, ``indicator``, ``risk``),
+        as in ``forecast_scores.csv``. ``None`` or empty: no forecast signals.
+    risk_threshold:
+        Forecast risk at or above which a county has a forecast signal (0.30).
+    labels:
+        Plain-language indicator names by key, used in the signal text
+        (lower-cased); an indicator without one is written as its key with
+        spaces for underscores.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per listed county, priority "high" first, then by
+        ``overdose_rate`` (highest first), with ``geo_id``, ``geo_name``,
+        ``state``, ``births``, ``priority`` ("high" or "review"),
+        ``perinatal_signals`` (``indicator (level)`` or ``indicator (level,
+        subgroup)``, joined with "; "; missing when the county is listed for its
+        forecast only), ``forecast_signals`` (``indicator next-year risk NN%``),
+        ``context_reasons`` (the concerns that apply, in words),
+        ``overdose_rate`` (per 100,000, latest year in `ctx`),
+        ``preg_moud_medicaid_facilities``, ``preg_moud_per_1k_births``,
+        ``ld_hospitals``, ``births_per_ld_hospital``, the three flags
+        ``high_overdose_burden``, ``thin_treatment_access`` and
+        ``thin_delivery_capacity``, and ``thresholds`` (the three cut-offs used,
+        the same on every row). Context columns missing from `ctx` are left out.
+        With no signal anywhere the list is empty.
+
+    Examples
+    --------
+    >>> det = pd.DataFrame({"geo_id": ["01001", "01003", "01005", "01007"],
+    ...                     "geo_name": ["A", "B", "C", "D"], "state": "AL",
+    ...                     "indicator": "preterm_birth", "subgroup": "All",
+    ...                     "level": ["alert", "watch", "none", "none"],
+    ...                     "births": [2000, 4000, 3000, 1000]})
+    >>> ctx = pd.DataFrame({"overdose_rate_2024": [60.0, 20.0, 50.0, 10.0],
+    ...                     "preg_moud_medicaid_facilities": [0, 4, 0, 1],
+    ...                     "ld_hospitals": [1, 2, 1, 1], "hospitals_ld_status_unknown": 0},
+    ...                    index=pd.Index(["01001", "01003", "01005", "01007"], name="geo_id"))
+    >>> na = need_access(det, ctx, labels={"preterm_birth": "Preterm birth"})
+    >>> na[["geo_id", "priority", "perinatal_signals"]].to_numpy().tolist()
+    [['01001', 'high', 'preterm birth (alert)']]
+    >>> na.at[0, "context_reasons"]
+    'overdose deaths 60 per 100k (top quarter); no MOUD facility listed for pregnant/postpartum patients that accepts Medicaid'
     """
     labels = labels or {}
     lab = lambda k: labels.get(k, k.replace("_", " ")).lower()  # noqa: E731
@@ -144,9 +277,8 @@ def need_access(detections: pd.DataFrame, ctx: pd.DataFrame, forecast_scores: pd
     od_col = max((f"overdose_rate_{y}" for y in OVERDOSE_YEARS if f"overdose_rate_{y}" in c.columns), default=None)
     c["overdose_rate"] = c[od_col] if od_col else np.nan
     c["preg_moud_per_1k_births"] = c.get("preg_moud_medicaid_facilities", np.nan) / (c["births"] / 1000)
-    c["births_per_ld_hospital"] = np.where(c.get("ld_hospitals", 0) > 0,
-                                           c["births"] / c.get("ld_hospitals", np.nan).where(c.get("ld_hospitals", 0) > 0),
-                                           np.nan)
+    ld_n = c["ld_hospitals"] if "ld_hospitals" in c.columns else pd.Series(np.nan, index=c.index)
+    c["births_per_ld_hospital"] = c["births"] / ld_n.where(ld_n > 0)
     od_q = c["overdose_rate"].quantile(0.75)
     acc_q = c["preg_moud_per_1k_births"].quantile(0.25)
     ld_q = c["births_per_ld_hospital"].quantile(0.90)
@@ -195,6 +327,41 @@ def explain(model, X: pd.DataFrame, features: list[str], reference: pd.Series, t
     training median) and the change in predicted risk is recorded. The largest
     risk-raising factors are returned in plain language. This is a simple
     occlusion method, not SHAP; it is described as "approximate" in outputs.
+
+    Parameters
+    ----------
+    model:
+        A fitted classifier with ``predict_proba`` (the forecast's final model).
+    X:
+        The rows to explain, with the columns the model was fitted on.
+    features:
+        The columns to try one at a time; columns of `X` not listed are left as
+        they are.
+    reference:
+        The value each feature is set to, by name (the forecast uses the
+        training median); a feature without one is set to missing.
+    top:
+        At most this many factors per row (3).
+    labels:
+        Plain-language names by feature; a feature without one is shown by name.
+
+    Returns
+    -------
+    list of str
+        One string per row of `X`, in order: the factors that raise the row's
+        risk by at least 1 percentage point, largest first, as
+        ``label (+N pts)`` joined with "; ". Factors that lower the risk are
+        never listed; a row with none is an empty string.
+
+    Examples
+    --------
+    >>> class Model:
+    ...     def predict_proba(self, X):
+    ...         p = 0.1 + 0.01 * X["a"].to_numpy() + 0.001 * X["b"].to_numpy()
+    ...         return np.column_stack([1 - p, p])
+    >>> X = pd.DataFrame({"a": [20.0, 0.0], "b": [5.0, 5.0]})
+    >>> explain(Model(), X, ["a", "b"], pd.Series({"a": 0.0, "b": 0.0}), labels={"a": "adult obesity"})
+    ['adult obesity (+20 pts)', '']
     """
     labels = labels or {}
     base = model.predict_proba(X)[:, 1]
@@ -240,8 +407,56 @@ def benchmark(tidy: pd.DataFrame, ctx: pd.DataFrame, config: dict, year: int | N
     county is "higher/lower than similar counties" when its rate is outside the
     range. Empirical coverage of the ranges is reported.
 
-    Returns (scores, quality): scores per county-indicator, and cross-validated
-    R-squared for the context model against a state-average baseline.
+    Parameters
+    ----------
+    tidy:
+        Tidy county counts (``geo_id``, ``geo_name``, ``state``, ``year``,
+        ``indicator``, ``subgroup``, ``numerator``, ``denominator``). Only totals
+        (``subgroup`` "All") are used. A county is compared for an indicator when
+        it has counts in all `pool_years` years, births and at least 20 events
+        in total; an indicator is left out when fewer than 50 such counties are
+        in `ctx`.
+    ctx:
+        The context table from `load_context`. The predictors are the columns
+        of ``BENCHMARK_COLUMNS`` it has.
+    config:
+        The run configuration. It is accepted for a uniform call signature and
+        not read: the settings are the arguments below.
+    year:
+        Last year pooled; the latest year in `tidy` when ``None``.
+    pool_years:
+        Years pooled, ending at `year` (3).
+    n_splits:
+        Cross-validation folds (5).
+    seed:
+        Seed for the fold split and the models, so runs are repeatable (0).
+    coverage:
+        Coverage the "similar counties" ranges aim for (0.90).
+
+    Returns
+    -------
+    scores : pandas.DataFrame
+        One row per indicator and compared county, with ``indicator``,
+        ``geo_id``, ``geo_name``, ``state``, the pooled ``numerator`` and
+        ``denominator``, ``n_years``, ``observed_rate``,
+        ``context_expected_rate`` (out-of-fold prediction),
+        ``similar_range_low`` and ``similar_range_high`` (the conformal range),
+        ``ratio_to_similar`` (observed / expected), ``z_vs_similar`` (observed
+        minus expected events over a standard deviation that includes the
+        spread the model does not explain) and ``compared_with_similar``
+        ("higher than similar counties", "lower than similar counties" or
+        "in line with similar counties"). Empty when no indicator qualifies.
+    quality : pandas.DataFrame
+        One row per indicator in `scores`, with ``indicator``, ``counties``,
+        ``years_pooled`` (as "2022-2024"), ``r2_context_model`` and
+        ``r2_state_average`` (cross-validated, births-weighted R-squared on the
+        log-odds scale for the context model and for the births-weighted mean of
+        the state's other counties in the training folds),
+        ``interval_target_coverage`` and ``interval_empirical_coverage`` (the
+        share of counties inside their range).
+
+    Each output column is defined in docs/data_dictionary.md
+    (``context_benchmark.csv`` and ``context_benchmark_quality.csv``).
     """
     from sklearn.ensemble import HistGradientBoostingRegressor
     from sklearn.model_selection import KFold

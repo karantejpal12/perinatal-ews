@@ -12,11 +12,14 @@ import re
 import pandas as pd
 import pytest
 
-from perinatal_ews import latest, outlook, pooling, synthetic
+import numpy as np
+
+from perinatal_ews import context, latest, outlook, pooling, synthetic
 from perinatal_ews.config import load_config
 from perinatal_ews.detect import detect
 
-DOCUMENTED = ["perinatal_ews.detect", "perinatal_ews.pooling", "perinatal_ews.latest", "perinatal_ews.outlook"]
+DOCUMENTED = ["perinatal_ews.detect", "perinatal_ews.pooling", "perinatal_ews.latest", "perinatal_ews.outlook",
+              "perinatal_ews.context"]
 
 
 def _public(module):
@@ -281,3 +284,61 @@ def test_score_archived_docstring_names_every_key(outlook_inputs):
     scores = outlook.score_archived(ol, detect(full, cfg, target_year=2025))
     assert scores["state_indicators"] == len(ol)
     assert set(scores) <= _returned_columns(outlook.score_archived)
+
+
+@pytest.fixture(scope="module")
+def context_inputs():
+    from test_data_dictionary import _fictional_context
+
+    tidy, _ = synthetic.generate(seed=3)
+    tidy = tidy[tidy["subgroup"] == "All"]
+    rng = np.random.default_rng(3)
+    ctx = _fictional_context(tidy["geo_id"].unique(), seed=3)
+    for col in context.BENCHMARK_COLUMNS:
+        if col not in ctx:
+            ctx[col] = rng.normal(20, 5, len(ctx))
+    ctx["hospitals_ld_status_unknown"] = 0
+    return tidy, ctx, detect(tidy, load_config())
+
+
+def test_add_context_features_docstring_names_every_column_it_adds(context_inputs):
+    tidy, ctx, _ = context_inputs
+    feats = tidy[["geo_id", "year", "denominator"]].rename(columns={"denominator": "births"})
+    added = set(context.add_context_features(feats, ctx).columns) - set(feats.columns)
+    assert added == set(context.CONTEXT_FEATURES)
+    assert added <= _returned_columns(context.add_context_features)
+
+
+def test_add_context_features_never_uses_a_later_overdose_year():
+    ctx = pd.DataFrame({"overdose_rate_2021": [10.0], "overdose_rate_2022": [99.0]},
+                       index=pd.Index(["01001"], name="geo_id"))
+    feats = pd.DataFrame({"geo_id": ["01001"] * 3, "year": [2020, 2021, 2022], "births": [100] * 3})
+    out = context.add_context_features(feats, ctx)
+    assert out["ctx_overdose_rate"].tolist()[1:] == [10.0, 99.0]
+    assert pd.isna(out["ctx_overdose_rate"].iloc[0])           # 2020 is missing; 2021 is not used
+
+
+def test_need_access_docstring_names_every_output_column(context_inputs):
+    _, ctx, det = context_inputs
+    scores = det[["geo_id", "indicator"]].drop_duplicates().assign(risk=0.5)
+    na = context.need_access(det, ctx, scores)
+    assert len(na) and na["forecast_signals"].notna().all()
+    assert _returned_columns(context.need_access) == set(na.columns)
+    assert list(na["priority"]) == sorted(na["priority"])      # "high" before "review", as documented
+
+
+def test_need_access_leaves_out_context_columns_it_lacks(context_inputs):
+    _, ctx, det = context_inputs
+    na = context.need_access(det, ctx.drop(columns=["ld_hospitals"]))
+    assert "ld_hospitals" not in na.columns and not na["thin_delivery_capacity"].any()
+
+
+def test_benchmark_docstring_names_every_output_column(context_inputs):
+    tidy, ctx, _ = context_inputs
+    scores, quality = context.benchmark(tidy, ctx, load_config())
+    doc = inspect.getdoc(context.benchmark)
+    assert len(scores) and len(quality)
+    assert _section(doc, "scores :", "quality :") == set(scores.columns)
+    assert _section(doc, "quality :", "Each output column") == set(quality.columns)
+    same, _ = context.benchmark(tidy, ctx, config={})                  # config is not read
+    pd.testing.assert_frame_equal(scores, same)

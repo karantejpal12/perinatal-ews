@@ -418,7 +418,7 @@ Need and access review list: counties with a perinatal signal and at least one c
 | `state` | text | State postal code. |
 | `births` | births | The county's births in the target year (the largest denominator among the four core indicators). |
 | `priority` | text | `high` when the county has a signal, a high overdose burden and thin treatment access; otherwise `review`. |
-| `perinatal_signals` | text | The county's change alerts, as `indicator (level)` or `indicator (level, subgroup)`, separated by `; `. Empty when the county is listed for its forecast risk only. |
+| `perinatal_signals` | text | The county's alert and watch flags, as `indicator (level)` or `indicator (level, subgroup)`, separated by `; `. Empty when the county is listed for its forecast risk only. |
 | `forecast_signals` | text | Indicators with a next-year forecast risk of 30% or more, as `indicator next-year risk NN%`. Empty when none (or when the run had no forecast). |
 | `context_reasons` | text | The context concerns that apply, in words. |
 | `overdose_rate` | per 100,000 residents | Drug overdose death rate in the latest year available in the context file. Empty when suppressed (1–9 deaths). |
