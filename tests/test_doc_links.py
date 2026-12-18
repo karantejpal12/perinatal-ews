@@ -1,4 +1,4 @@
-"""Every relative link in the README, changelog and docs/ points to a file that exists.
+"""Every relative link in the README, contributing guide, changelog and docs/ points to a file that exists.
 
 Links to headings (``file.md#section`` or ``#section``) must also match a heading
 in the target file, using GitHub's rule for turning a heading into an anchor.
@@ -12,7 +12,7 @@ from urllib.parse import unquote
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCS = [ROOT / "README.md", ROOT / "CHANGELOG.md", *sorted((ROOT / "docs").glob("*.md"))]
+DOCS = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "CHANGELOG.md", *sorted((ROOT / "docs").glob("*.md"))]
 
 # [text](target) and [text](target "title"); images ![alt](target) are matched too.
 LINK = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")

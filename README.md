@@ -225,10 +225,12 @@ results/map/       simplified county and state outlines for the map
 ```bash
 pip install -e ".[dev]"
 pytest
-node --test tests/js/ews-tools.test.js
+node --test tests/js/ews-tools.test.js tests/js/fetch-wonder-more.test.js
 ```
 
 Both test suites run automatically on every change ([GitHub Actions](https://github.com/karantejpal12/perinatal-ews/actions/workflows/tests.yml)). Planned work is listed in the [roadmap](docs/ROADMAP.md).
+
+To report a data issue or a bug, propose an indicator (you can try one on your own export with a config file, without writing code) or change the code, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 
