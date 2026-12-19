@@ -1,0 +1,43 @@
+name: Indicator request
+description: Propose a maternal or newborn health indicator to add
+title: "Indicator: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The first three answers decide whether an indicator can be added; write "not sure" where you do not know. You can [try an indicator on your own CDC WONDER export](https://github.com/karantejpal12/perinatal-ews/blob/main/CONTRIBUTING.md#try-it-on-your-own-export) with a config file and no code. The indicators already included are in [Indicator definitions](https://github.com/karantejpal12/perinatal-ews/blob/main/docs/indicators.md), and the planned ones in the [roadmap](https://github.com/karantejpal12/perinatal-ews/blob/main/docs/ROADMAP.md).
+  - type: textarea
+    id: definition
+    attributes:
+      label: What is counted, out of which births?
+      description: The outcome and the denominator, and the published definition it follows (for example from NCHS).
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: Is it in public data by county and year?
+      description: Name the CDC WONDER natality variable and its categories. Counts of 0 to 9 are suppressed, so a rare outcome will be missing in most counties.
+    validations:
+      required: true
+  - type: textarea
+    id: recording
+    attributes:
+      label: Is it recorded the same way across states and years?
+      description: Known under-reporting, and any change in the question or the form.
+    validations:
+      required: true
+  - type: textarea
+    id: use
+    attributes:
+      label: What would a health department do with a flag?
+    validations:
+      required: true
+  - type: checkboxes
+    id: confidential
+    attributes:
+      label: Confidential data
+      options:
+        - label: This issue has no information about an individual patient or birth, and no small counts from a restricted or internal file.
+          required: true

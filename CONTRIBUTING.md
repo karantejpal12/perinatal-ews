@@ -7,13 +7,13 @@ Questions, corrections and suggestions are welcome, especially from people who w
 - [Propose an indicator](#propose-an-indicator)
 - [Change the code or documentation](#change-the-code-or-documentation)
 
-Reports and proposals go in [GitHub issues](https://github.com/karantejpal12/perinatal-ews/issues), which are public.
+Reports and proposals go in [GitHub issues](https://github.com/karantejpal12/perinatal-ews/issues), which are public. Each kind has a short form that asks for what is needed; you need a free GitHub account.
 
 **Do not post confidential data.** Never put information about an individual patient or birth, or small counts from a restricted or internal file, in an issue or a pull request. Describe the problem in words, or use made-up numbers.
 
 ## Report a data issue
 
-First check whether the result is already explained: [Interpreting a flag](docs/interpreting_flags.md) covers what an alert does and does not mean, and the [FAQ](docs/faq.md) covers counties that are not scored, high rates that are not flagged and state-wide clusters. If it still looks wrong, open an issue with:
+First check whether the result is already explained: [Interpreting a flag](docs/interpreting_flags.md) covers what an alert does and does not mean, and the [FAQ](docs/faq.md) covers counties that are not scored, high rates that are not flagged and state-wide clusters. If it still looks wrong, fill in the [data form](https://github.com/karantejpal12/perinatal-ews/issues/new?template=data-question.yml), which asks for:
 
 1. **Where you saw it**: the page or file (for example the explorer, the bulletin or `results/2024/detections.csv`), with a link if there is one.
 2. **Which result**: the county or state, indicator, year, and group if it is not all births.
@@ -24,11 +24,11 @@ Knowing that a hospital or state changed how it records an item is also valuable
 
 ## Report a bug
 
-Give the command or page, what happened, what you expected, the full error message, and your Python version and operating system (or your browser). If the problem needs data to show it, try to reproduce it on the synthetic data, which can be shared freely: `perinatal-ews demo --out out/` writes it to `out/synthetic_tidy.csv`.
+Use the [bug form](https://github.com/karantejpal12/perinatal-ews/issues/new?template=bug-report.yml). Give the command or page, what happened, what you expected, the full error message, and your Python version and operating system (or your browser). If the problem needs data to show it, try to reproduce it on the synthetic data, which can be shared freely: `perinatal-ews demo --out out/` writes it to `out/synthetic_tidy.csv`.
 
 ## Propose an indicator
 
-Open an issue that answers these questions. The first three decide whether the indicator can be added.
+Fill in the [indicator form](https://github.com/karantejpal12/perinatal-ews/issues/new?template=indicator-request.yml), which asks these questions. The first three decide whether the indicator can be added.
 
 1. **What is counted, out of which births?** The outcome and the denominator, and the published definition it follows (for example from NCHS).
 2. **Is it in public data by county and year?** Name the CDC WONDER natality variable and its categories. Counts of 0 to 9 are suppressed, so a rare outcome will be missing in most counties.

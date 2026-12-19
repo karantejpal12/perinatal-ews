@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: What does this flag mean?
+    url: https://github.com/karantejpal12/perinatal-ews/blob/main/docs/interpreting_flags.md
+    about: What an alert does and does not mean, and what to check first.
+  - name: Frequently asked questions
+    url: https://github.com/karantejpal12/perinatal-ews/blob/main/docs/faq.md
+    about: Counties that are not scored, high rates that are not flagged, state-wide clusters, the explorer and the AI assistant.

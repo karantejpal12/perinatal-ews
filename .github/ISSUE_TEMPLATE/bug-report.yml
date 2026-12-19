@@ -1,0 +1,55 @@
+name: Bug report
+description: A command, page or the AI assistant fails or does something unexpected
+title: "Bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Leave out API keys and confidential data. For a figure that looks wrong, use the data form instead.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part of the tool
+      options:
+        - Explorer (web page)
+        - AI assistant in the explorer
+        - Command line or Python package
+        - MCP server
+        - Documentation
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Command or page, and what you did
+      description: If data are needed to show the problem, try the synthetic data, which can be shared freely. `perinatal-ews demo --out out/` writes it to `out/synthetic_tidy.csv`.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Full error message, if there is one
+      render: text
+  - type: input
+    id: environment
+    attributes:
+      label: Version and system
+      description: For the explorer, your browser. Otherwise the package version (`pip show perinatal-ews`), Python version and operating system.
+      placeholder: perinatal-ews 0.8.0, Python 3.12, Windows 11
+    validations:
+      required: true
+  - type: checkboxes
+    id: confidential
+    attributes:
+      label: Confidential data
+      options:
+        - label: This issue has no information about an individual patient or birth, and no small counts from a restricted or internal file.
+          required: true

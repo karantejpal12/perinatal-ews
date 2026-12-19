@@ -1,0 +1,69 @@
+name: Data question or problem
+description: A figure looks wrong, differs from another source, or needs explaining
+title: "Data: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Please first check whether the result is already explained in [Interpreting a flag](https://github.com/karantejpal12/perinatal-ews/blob/main/docs/interpreting_flags.md) or the [FAQ](https://github.com/karantejpal12/perinatal-ews/blob/main/docs/faq.md).
+  - type: input
+    id: where
+    attributes:
+      label: Where you saw it
+      description: The page or file, with a link if there is one.
+      placeholder: The explorer's county map, the bulletin, or results/2024/detections.csv
+    validations:
+      required: true
+  - type: input
+    id: area
+    attributes:
+      label: County or state
+      placeholder: Example County, MA
+    validations:
+      required: true
+  - type: dropdown
+    id: indicator
+    attributes:
+      label: Indicator
+      multiple: true
+      options:
+        - Late or no prenatal care
+        - Preterm birth
+        - Low birth weight
+        - Gestational hypertension
+        - No first-trimester prenatal care
+        - Obesity before pregnancy
+        - Overweight or obesity before pregnancy
+        - Gestational diabetes
+        - Smoking during pregnancy
+        - Low-risk (NTSV) cesarean
+        - Other or not sure
+    validations:
+      required: true
+  - type: input
+    id: period
+    attributes:
+      label: Year, and group if not all births
+      placeholder: 2024, births covered by Medicaid
+    validations:
+      required: true
+  - type: textarea
+    id: figures
+    attributes:
+      label: What it shows and what you expected
+      description: Give the source of the expected figure, such as a state vital-records report and its page, or a CDC WONDER query. If you only have a question, ask it here.
+    validations:
+      required: true
+  - type: textarea
+    id: definitions
+    attributes:
+      label: Definitions your source uses, if you know them
+      description: Births by the mother's residence or by place of birth, final or provisional data, and whether births with the item unknown are left out. These are the usual reasons two correct figures differ. A change in how a hospital or state records the item is also worth noting.
+  - type: checkboxes
+    id: confidential
+    attributes:
+      label: Confidential data
+      options:
+        - label: This issue has no information about an individual patient or birth, and no small counts from a restricted or internal file.
+          required: true
