@@ -390,6 +390,45 @@
     return [...new Set(out)];
   }
 
-  const api = { STATE_NAMES, COUNTIES_IN_STATE, CAVEATS, indicatorSet, lowerLabel, rateInterval, poissonInterval, indicatorInterval, isCountIndicator, formatRate, formatRange, denominatorWord, TOOLS, countyBrief, stateBrief, stateSummary, listCounties, nationalSummary, checkNumbers, findCounty, METHOD };
+  /* ---------- CSV downloads (explorer) ----------
+     Columns are documented in docs/data_dictionary.md#explorer-downloads, and a test keeps the two in line.
+     As in the published results files, rates are proportions and an empty cell means not available. Every
+     row carries its data status and indicator caveat, so a figure keeps its context once it leaves the page. */
+  function toCsv(columns, rows) {
+    const cell = v => { const t = v == null ? '' : String(v); return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+    return [columns, ...rows.map(r => columns.map(c => r[c]))].map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
+  }
+  const COUNTY_CSV = ['geo_id', 'county', 'state', 'year', 'data_status', 'indicator', 'indicator_label', 'indicator_set', 'level', 'rate', 'expected_rate',
+    'relative_risk', 'denominator', 'denominator_counts', 'excess_cases', 'sustained', 'forecast_year', 'forecast_risk', 'persistent_status', 'years_in_highest_fifth',
+    'need_and_access', 'caveat', 'source'];
+  // rows: [{ c: county, k: indicator key }], in the order shown on the page.
+  function countyCsv(D, rows) {
+    const more = new Set(indicatorSet(D, 'more'));
+    return toCsv(COUNTY_CSV, rows.filter(({ c, k }) => c.ind[k]).map(({ c, k }) => {
+      const e = c.ind[k], p = e.persistent || {};
+      return { geo_id: c.id, county: c.name, state: c.state, year: D.year, data_status: 'final', indicator: k, indicator_label: indLabel(D, k),
+        indicator_set: more.has(k) ? 'added (not yet validated)' : 'early-warning', level: e.level, rate: e.rate, expected_rate: e.expected, relative_risk: e.rr,
+        denominator: e.births, denominator_counts: denominatorWord(D, k), excess_cases: e.excess, sustained: e.sustained,
+        forecast_year: e.risk == null ? null : D.forecast_year, forecast_risk: e.risk, persistent_status: p.status, years_in_highest_fifth: p.years_worst,
+        need_and_access: c.need ? c.need.priority : null, caveat: CAVEATS[k], source: D.source };
+    }));
+  }
+  const STATE_CSV = ['state', 'state_name', 'year', 'through_month', 'data_status', 'retrieved', 'indicator', 'indicator_label', 'level', 'rate', 'expected_rate',
+    'relative_risk', 'denominator', 'denominator_counts', 'projected_rate', 'projected_low80', 'projected_high80', 'p_flag', 'p_alert',
+    'full_year', 'full_year_level', 'full_year_rate', 'caveat', 'source'];
+  // One state's year-so-far table (latest.json), one row per indicator.
+  function stateLatestCsv(D, L, st) {
+    const S = L.states_data[st] || { ind: {} };
+    return toCsv(STATE_CSV, Object.keys(D.indicators).filter(k => S.ind[k]).map(k => {
+      const e = S.ind[k], o = e.outlook || {};
+      return { state: st, state_name: STATE_NAMES[st], year: L.ytd_year, through_month: L.ytd_through_month, data_status: 'provisional', retrieved: L.updated,
+        indicator: k, indicator_label: indLabel(D, k), level: e.level, rate: e.rate, expected_rate: e.expected, relative_risk: e.rr, denominator: e.births,
+        denominator_counts: denominatorWord(L, k), projected_rate: o.proj, projected_low80: o.lo, projected_high80: o.hi, p_flag: o.p_flag, p_alert: o.p_alert,
+        full_year: e.full_year_level ? L.full_year_provisional : null, full_year_level: e.full_year_level, full_year_rate: e.full_year_rate,
+        caveat: CAVEATS[k], source: L.sources && L.sources.provisional };
+    }));
+  }
+
+  const api = { toCsv, COUNTY_CSV, countyCsv, STATE_CSV, stateLatestCsv, STATE_NAMES, COUNTIES_IN_STATE, CAVEATS, indicatorSet, lowerLabel, rateInterval, poissonInterval, indicatorInterval, isCountIndicator, formatRate, formatRange, denominatorWord, TOOLS, countyBrief, stateBrief, stateSummary, listCounties, nationalSummary, checkNumbers, findCounty, METHOD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.EWS = api;
 })(typeof window !== 'undefined' ? window : globalThis);

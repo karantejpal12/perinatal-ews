@@ -255,6 +255,7 @@ details.more[open] summary { margin-bottom: 10px; }
           <option value="persistent">Persistently among the highest, 2020–2024</option>
           <option value="need">On the need-and-access list</option></select></label>
         <button class="btn" id="f-reset" type="button">Reset filters</button>
+        <button class="btn" id="f-csv" type="button" disabled>Download this list (CSV)</button>
       </div>
       <div class="table-wrap"><table>
         <thead><tr><th>Status</th><th>County</th><th>Indicator</th><th class="num">Rate</th><th class="num">Expected</th><th class="num">Ratio</th><th class="num">2025 risk</th></tr></thead>
@@ -677,6 +678,7 @@ details.more[open] summary { margin-bottom: 10px; }
   q.addEventListener('blur', () => setTimeout(closeSugg, 100));
 
   // list
+  let listRows = [];  // every row matching the filters, for the CSV download (the table stops at 200)
   function drawList() {
     const ind = $('#f-ind').value, st = $('#f-state').value, lv = $('#f-level').value;
     const rows = [];
@@ -697,6 +699,7 @@ details.more[open] summary { margin-bottom: 10px; }
     const pr = r => (r.c.need && r.c.need.priority === 'high' ? 0 : 1);
     rows.sort((a, b) => lv === 'need' ? (pr(a) - pr(b)) || (order[a.e.level] - order[b.e.level])
       : lv === 'persistent' ? (b.e.persistent.years_worst - a.e.persistent.years_worst) || ((b.e.rate || 0) - (a.e.rate || 0)) : lv === 'risk' ? (b.e.risk || 0) - (a.e.risk || 0) : (order[a.e.level] - order[b.e.level]) || ((b.e.rr || 0) - (a.e.rr || 0)));
+    listRows = rows; $('#f-csv').disabled = !rows.length;
     const body = $('#list'); body.textContent = '';
     for (const r of rows.slice(0, 200)) {
       const tr = el('tr', { class: 'row', tabindex: '0', onclick: () => { openCounty(r.c.id); window.scrollTo({ top: 0, behavior: 'smooth' }); },
@@ -706,7 +709,7 @@ details.more[open] summary { margin-bottom: 10px; }
         el('td', { class: 'num', text: r.e.rr == null ? '–' : r.e.rr.toFixed(2) }), el('td', { class: 'num', text: r.e.risk == null ? '–' : pct(r.e.risk, 0) }));
       body.append(tr);
     }
-    $('#list-note').textContent = rows.length ? `${rows.length} result${rows.length > 1 ? 's' : ''}${rows.length > 200 ? ', showing the first 200' : ''}.` : 'No counties match all of these filters together. Try "All states" or "All indicators", or select Reset filters.';
+    $('#list-note').textContent = rows.length ? `${rows.length} result${rows.length > 1 ? 's' : ''}${rows.length > 200 ? ', showing the first 200; the download has all of them' : ''}.` : 'No counties match all of these filters together. Try "All states" or "All indicators", or select Reset filters.';
   }
 
   /* ---------- map ---------- */
@@ -968,6 +971,8 @@ details.more[open] summary { margin-bottom: 10px; }
         el('th', { class: 'num', text: 'Rate so far' }), el('th', { class: 'num', text: 'Expected' }),
         el('th', { class: 'num', text: `Full ${y}, projected (80% range)` }), el('th', { class: 'num', text: `Chance full ${y} is flagged` }),
         el('th', { text: `${fy} (whole year)` }))), tb)),
+      el('div', { class: 'btns' }, el('button', { class: 'btn', type: 'button', id: 'st-csv-now', text: `Download ${y} so far (CSV)`,
+        onclick: () => downloadCsv(`perinatal-ews-${st}-${y}-through-${String(LATEST.ytd_through_month).padStart(2, '0')}-provisional.csv`, window.EWS.stateLatestCsv(D, LATEST, st)) })),
       ...caveatNotes(Object.keys(L.ind)),
       howCalculatedState(),
       el('p', { class: 'note', style: 'margin:0', text: bt ? `How reliable the outlook is: tested on ${bt.years[0]}–${bt.years[bt.years.length - 1]} using only January–${LATEST.ytd_label.split('–')[1] ? LATEST.ytd_label.split('–')[1].split(' ')[0] : ''} of each year, it ranked the states whose full year was later flagged well (AUROC ${bt.outlook.auroc.toFixed(2)}), and the 80% ranges contained the actual full-year rate ${Math.round(100 * bt.interval80_coverage)}% of the time. Each month's outlook is saved and will be scored when the year is complete. The outlook can differ from the status so far: with more months of births, a difference of the same size becomes statistically clearer, and the rest of the year does not always follow the first months.` : '' }));
@@ -1024,6 +1029,8 @@ details.more[open] summary { margin-bottom: 10px; }
       cs.length ? el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, head), tb))
         : el('div', { class: 'table-wrap empty', text: 'No flagged counties in this state. Choose "All counties" to see every county.' }),
       el('p', { class: 'note', style: 'margin:0', text: `${cs.length} ${cs.length === 1 ? 'county' : 'counties'}. Select a row to open the county. Counties under 100,000 residents are not reported separately by CDC WONDER.` }));
+    if (cs.length) block.append(el('div', { class: 'btns' }, el('button', { class: 'btn', type: 'button', id: 'st-csv-counties', text: 'Download these counties (CSV)',
+      onclick: () => downloadCsv(`perinatal-ews-${st}-counties-${D.year}.csv`, window.EWS.countyCsv(D, cs.flatMap(c => keys.map(k => ({ c, k }))))) })));
     const raceBox = el('div', { class: 'stack' });
     block.append(el('details', { class: 'more' }, el('summary', { text: `By mother's race, earlier years (2022–2024 combined, final data)` }), raceBox));
     body.append(block);
@@ -1052,6 +1059,10 @@ details.more[open] summary { margin-bottom: 10px; }
     if (window.EWS.indicatorSet(D, 'more').length) $('#hero-sub').textContent += ` It also tracks ${window.EWS.indicatorSet(D, 'more').map(k => window.EWS.lowerLabel(D.indicators[k])).join(', ').replace(/, ([^,]*)$/, ' and $1')}.`;
     for (const s of [...new Set(D.counties.map(c => c.state))].sort()) $('#f-state').append(el('option', { value: s, text: (window.EWS.STATE_NAMES[s] || s) }));
     ['#f-ind', '#f-state', '#f-level'].forEach(s => $(s).addEventListener('change', drawList));
+    $('#f-csv').addEventListener('click', () => {
+      const parts = [$('#f-state').value, $('#f-ind').value, $('#f-level').value].filter(Boolean).join('-').replace(/_/g, '-');
+      downloadCsv(`perinatal-ews-county-list-${D.year}-${parts}.csv`, window.EWS.countyCsv(D, listRows));
+    });
     $('#f-reset').addEventListener('click', () => { $('#f-ind').value = ''; $('#f-state').value = ''; $('#f-level').value = 'flag'; drawList(); });
     drawList();
     const states = [...new Set(D.counties.map(c => c.state))].sort();
@@ -1157,6 +1168,8 @@ det = detect.detect(tidy, cfg, subgroups=subs)
     const a = el('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name });
     document.body.append(a); a.click(); a.remove();
   }
+  // The byte-order mark makes Excel read the file as UTF-8.
+  function downloadCsv(name, text) { download(name, '\ufeff' + text, 'text/csv;charset=utf-8'); }
   $('#dl-report').addEventListener('click', () => lastHtml && download('perinatal-ews-report.html', lastHtml, 'text/html'));
   $('#dl-csv').addEventListener('click', () => lastCsv && download('perinatal-ews-detections.csv', lastCsv, 'text/csv'));
 })();

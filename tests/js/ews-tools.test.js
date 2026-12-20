@@ -305,3 +305,69 @@ test('assistant tool results for the published file have no count-indicator fiel
   }
   for (const row of tool('list_counties').run(D, { filter: 'flagged', limit: 100 }).rows) assert.equal(row.key, undefined);
 });
+
+// CSV downloads
+const L = JSON.parse(fs.readFileSync(path.join(__dirname, '../../results/latest/latest.json'), 'utf8'));
+// A small RFC 4180 reader, so the tests read the files as a spreadsheet would.
+function readCsv(text) {
+  const rows = [[]]; let cell = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) { if (ch !== '"') cell += ch; else if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false; }
+    else if (ch === '"') quoted = true;
+    else if (ch === ',') { rows.at(-1).push(cell); cell = ''; }
+    else if (ch === '\n') { rows.at(-1).push(cell); cell = ''; rows.push([]); }
+    else if (ch !== '\r') cell += ch;
+  }
+  rows.pop();
+  const [head, ...body] = rows;
+  for (const r of body) assert.equal(r.length, head.length);
+  return body.map(r => Object.fromEntries(head.map((h, i) => [h, r[i]])));
+}
+const text = v => (v == null ? '' : String(v));
+
+test('CSV cells with commas, quotes and line breaks are quoted, and missing values are empty, not zero', () => {
+  assert.equal(EWS.toCsv(['a', 'b'], [{ a: 'x, "y"', b: null }, { a: 0, b: 'p\nq' }]), 'a,b\r\n"x, ""y""",\r\n0,"p\nq"\r\n');
+});
+
+test('county CSV has the published figures for every county and indicator', () => {
+  const pairs = D.counties.flatMap(c => Object.keys(c.ind).map(k => ({ c, k })));
+  const rows = readCsv(EWS.countyCsv(D, pairs));
+  assert.equal(rows.length, pairs.length);
+  pairs.forEach(({ c, k }, i) => {
+    const e = c.ind[k], r = rows[i];
+    assert.deepEqual([r.geo_id, r.indicator, r.level, r.rate, r.expected_rate, r.relative_risk, r.denominator, r.forecast_risk],
+      [c.id, k, e.level, text(e.rate), text(e.expected), text(e.rr), text(e.births), text(e.risk)]);
+    assert.equal(r.data_status, 'final');
+    assert.equal(r.caveat, EWS.CAVEATS[k] || '');
+    assert.equal(r.indicator_set === 'early-warning', EWS.indicatorSet(D, 'core').includes(k));
+  });
+  assert.ok(rows.some(r => r.geo_id.startsWith('0')));
+});
+
+test('state CSV has the published year-so-far figures for every state', () => {
+  for (const [st, S] of Object.entries(L.states_data)) {
+    const rows = readCsv(EWS.stateLatestCsv(D, L, st));
+    assert.equal(rows.length, Object.keys(S.ind).length, st);
+    for (const r of rows) {
+      const e = S.ind[r.indicator], o = e.outlook || {};
+      assert.deepEqual([r.level, r.rate, r.expected_rate, r.projected_rate, r.projected_low80, r.projected_high80, r.p_flag, r.full_year_level],
+        [e.level, text(e.rate), text(e.expected), text(o.proj), text(o.lo), text(o.hi), text(o.p_flag), text(e.full_year_level)], st);
+      assert.deepEqual([r.data_status, r.retrieved, r.through_month], ['provisional', L.updated, String(L.ytd_through_month)]);
+    }
+  }
+  assert.deepEqual(readCsv(EWS.stateLatestCsv(D, L, 'ZZ')), []);
+});
+
+test('CSV downloads name the population as the denominator of count indicators', () => {
+  const T = { ...D, count_indicators: ['preterm_birth'] }, c = D.counties[0];
+  const rows = readCsv(EWS.countyCsv(T, [{ c, k: 'preterm_birth' }, { c, k: 'low_birth_weight' }]));
+  assert.deepEqual(rows.map(r => r.denominator_counts), ['population', 'births']);
+});
+
+test('CSV columns match the data dictionary, in order', () => {
+  const doc = fs.readFileSync(path.join(__dirname, '../../docs/data_dictionary.md'), 'utf8');
+  const documented = h => [...doc.split(`\n### ${h}\n`)[1].split(/\n##+ /)[0].matchAll(/^\| `([a-z0-9_]+)` \|/gm)].map(m => m[1]);
+  assert.deepEqual(documented('County downloads'), EWS.COUNTY_CSV);
+  assert.deepEqual(documented('State download'), EWS.STATE_CSV);
+});

@@ -9,7 +9,7 @@ Conventions used throughout:
 - An empty cell means the value could not be computed (for example, a suppressed count). It is never a zero.
 - `indicator` is the key of an indicator defined in [indicators.md](indicators.md) and the configuration (for example `preterm_birth`). `subgroup` is `All` for the county total, or a group such as `Medicaid` or `Private insurance` (the source of payment for the delivery).
 
-This page covers the files in `results/2024/` written by `perinatal-ews run`: the main detection files, the [forecast files](#forecast-files), the [state and subgroup files](#state-and-subgroup-files) and the [county context files](#county-context-files) (context-adjusted comparison, county types and the need-and-access list), and the [year-so-far files](#year-so-far-files) in `results/latest/` written by the monthly state update. It also covers the [missing-data sensitivity files](#missing-data-sensitivity-files) (`unknown_sensitivity.csv`, `drift_completeness.csv`), which `run` writes only when the input has unknown counts. The [pooled state results](#pooled-state-results) in `results/2024/state_race/` and `state_groups/` (`pooled_estimates.csv`, `pooled_comparison.csv`), written by `perinatal-ews pooled`, are at the end. The JSON files read by the explorer are described by their schemas (for example [explorer.schema.json](explorer.schema.json)).
+This page covers the files in `results/2024/` written by `perinatal-ews run`: the main detection files, the [forecast files](#forecast-files), the [state and subgroup files](#state-and-subgroup-files) and the [county context files](#county-context-files) (context-adjusted comparison, county types and the need-and-access list), and the [year-so-far files](#year-so-far-files) in `results/latest/` written by the monthly state update. It also covers the [missing-data sensitivity files](#missing-data-sensitivity-files) (`unknown_sensitivity.csv`, `drift_completeness.csv`), which `run` writes only when the input has unknown counts. The [pooled state results](#pooled-state-results) in `results/2024/state_race/` and `state_groups/` (`pooled_estimates.csv`, `pooled_comparison.csv`), written by `perinatal-ews pooled`, and the [CSV files downloaded from the explorer](#explorer-downloads) are at the end. The JSON files read by the explorer are described by their schemas (for example [explorer.schema.json](explorer.schema.json)).
 
 ## `detections.csv`
 
@@ -660,3 +660,68 @@ The latest window compared with the previous window that does not overlap it (20
 | `ci_high` | ratio | Upper limit of the 95% interval. |
 | `change` | text | `higher` (whole interval above 1), `lower` (whole interval below 1), `no clear change`, or `not compared (an estimate is not reliable)` when either window's `status` is not `reliable`. |
 | `latest_years_missing` | text | Years in the latest window not pooled, unavailable and missing or suppressed together, comma-separated; empty when every year was used. |
+
+## Explorer downloads
+
+The [explorer](https://karantejpal12.github.io/perinatal-ews/app.html) offers the tables on screen as CSV files, made in the browser from the published results. Rates are proportions, as everywhere on this page, and an empty cell means not available. Read `geo_id` as text: a spreadsheet that opens the file directly drops the leading zero (`06059` becomes `6059`). Results by mother's race are not in these downloads; they are in `state_race_ytd.csv` and the [pooled state results](#pooled-state-results). `tests/js/ews-tools.test.js` checks that the columns match this page.
+
+### County downloads
+
+**Download this list** (Map & counties tab) has every row that matches the filters, including those beyond the 200 shown. **Download these counties** (States tab) has the counties and indicators shown for the state. Both have one row per county and indicator, in the order shown.
+
+| Column | Units | Meaning |
+|---|---|---|
+| `geo_id` | text | County FIPS code. |
+| `county` | text | County name. |
+| `state` | text | State postal code. |
+| `year` | year | Target year of the result. |
+| `data_status` | text | `final`: county results use CDC's final birth data. |
+| `indicator` | text | Indicator key. |
+| `indicator_label` | text | Indicator name as shown in the explorer. |
+| `indicator_set` | text | `early-warning`, or `added (not yet validated)` for the newer measures. |
+| `level` | text | `alert`, `watch`, `stable` or `insufficient data`, for the county total. |
+| `rate` | proportion | Observed rate. |
+| `expected_rate` | proportion | Rate expected from the county's own history and the national trend. |
+| `relative_risk` | ratio | Observed ÷ expected. |
+| `denominator` | births or population | What the rate is a share of; see the next column. |
+| `denominator_counts` | text | `births`, or `population` for count indicators. |
+| `excess_cases` | births | Observed − expected cases, rounded. |
+| `sustained` | true/false | Also elevated in the previous year. |
+| `forecast_year` | year | Year the forecast is for. Empty when the indicator has no forecast. |
+| `forecast_risk` | probability | Forecast chance of an alert or watch in `forecast_year`. |
+| `persistent_status` | text | Whether the rate is persistently among the highest (see `persistent_burden.csv`). |
+| `years_in_highest_fifth` | years | Years of the last five in the highest fifth of scored counties. |
+| `need_and_access` | text | Priority on the need-and-access list (`high` or `review`); empty when the county is not on it. |
+| `caveat` | text | Reporting-quality caveat of the indicator, if it has one. |
+| `source` | text | Data source. |
+
+### State download
+
+**Download … so far** (States tab) has one row per indicator for the state and year so far, with the full-year outlook.
+
+| Column | Units | Meaning |
+|---|---|---|
+| `state` | text | State postal code. |
+| `state_name` | text | State name. |
+| `year` | year | The current year. |
+| `through_month` | month number | Last month included; the result covers January to this month. |
+| `data_status` | text | `provisional`: revised as more records arrive. |
+| `retrieved` | date | Date the data were retrieved from CDC WONDER. |
+| `indicator` | text | Indicator key. |
+| `indicator_label` | text | Indicator name as shown in the explorer. |
+| `level` | text | Status so far: `alert`, `watch`, `stable` or `insufficient data`. |
+| `rate` | proportion | Rate so far this year. |
+| `expected_rate` | proportion | Rate expected for the same months. |
+| `relative_risk` | ratio | Observed ÷ expected. |
+| `denominator` | births or population | What the rate is a share of; see the next column. |
+| `denominator_counts` | text | `births`, or `population` for count indicators. |
+| `projected_rate` | proportion | Projected full-year rate, as in `outlook.csv`. |
+| `projected_low80` | proportion | Lower end of its 80% range. |
+| `projected_high80` | proportion | Upper end of its 80% range. |
+| `p_flag` | probability | Chance the full year is flagged (alert or watch). |
+| `p_alert` | probability | Chance the full year is at level `alert`. |
+| `full_year` | year | Latest whole year with provisional data, which the next two columns describe. |
+| `full_year_level` | text | Status of that whole year. |
+| `full_year_rate` | proportion | Rate of that whole year. |
+| `caveat` | text | Reporting-quality caveat of the indicator, if it has one. |
+| `source` | text | Data source. |

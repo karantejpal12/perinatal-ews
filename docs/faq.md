@@ -58,6 +58,10 @@ It is a gradient-boosted tree model's estimate of the chance that a county's res
 
 The outlook projects each state's full-year rate from the months so far and how the rest of the year has usually differed from the first months in that state, simulates the rest of the year many times and passes every simulated year through the same detection rules. The 80% range holds the middle 80% of simulated full-year rates, and the chance of a flag is the share of simulations ending in an alert or watch. In a backtest that used only January to September of 2021–2025, the 80% ranges contained the actual full-year rate 83.4% of the time. The outlook can differ from the status so far because, with more months of births, a gap of the same size becomes statistically clearer, and the rest of the year does not always follow the first months. See the [outlook validation](validation.md#full-year-outlook).
 
+### Can I download the results from the explorer?
+
+Yes. *Download this list (CSV)* above the county list saves every county result that matches the filters, and the States tab has one download for the year so far and one for the state's counties. Each row says whether the data are final or provisional and carries the indicator's reporting caveat. Rates are proportions (0.0823 means 8.23%). The columns are in the [data dictionary](data_dictionary.md#explorer-downloads), and the complete results files are in [`results/`](../results).
+
 ### How does the AI assistant check its figures?
 
 The assistant answers only from six data tools that read the published results, and each lookup is shown above the answer. After every answer, each figure in it is compared with all the values the tools returned in that turn: it counts as matched if it equals one of them rounded to 0 to 3 decimals, either as given or as a percentage. Years and whole numbers up to 12 are not checked. Figures that cannot be matched are listed under the answer. The check confirms that a number exists in the looked-up data, not that it belongs to the right county or indicator, so confirm important figures on the county pages. See [the AI assistant](ai_assistant.md#guardrails).

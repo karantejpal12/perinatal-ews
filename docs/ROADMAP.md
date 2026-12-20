@@ -119,12 +119,13 @@ Common maternal and child health measures beyond the current four. Most are shar
 
 ## Explorer
 
-- [ ] Download the current state view and the county table as CSV.
+- [x] Download the current state view and the county table as CSV: buttons on the county list (every row matching the filters) and in the States tab (the year so far, and the counties shown), with data status and caveats on every row; columns in the [data dictionary](data_dictionary.md#explorer-downloads). (2026-12-20)
 - [ ] Keyboard access to the map (move between areas, open one with Enter).
 - [ ] Check the map colours for colour-blind readability; add text labels where colour alone carries meaning.
 - [ ] Shareable links: the address keeps the selected state, indicator and map option.
 - [ ] Print-friendly state summary.
 - [ ] Show how the outlook performed in its backtest next to each outlook value.
+- [ ] States tab on a phone: the page is wider than the screen (528 px at a 390 px width, for example Georgia), so it scrolls sideways; only the tables should scroll.
 
 ## AI assistant for health departments
 
