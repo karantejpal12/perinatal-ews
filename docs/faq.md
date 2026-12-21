@@ -62,6 +62,10 @@ The outlook projects each state's full-year rate from the months so far and how 
 
 Yes. *Download this list (CSV)* above the county list saves every county result that matches the filters, and the States tab has one download for the year so far and one for the state's counties. Each row says whether the data are final or provisional and carries the indicator's reporting caveat. Rates are proportions (0.0823 means 8.23%). The columns are in the [data dictionary](data_dictionary.md#explorer-downloads), and the complete results files are in [`results/`](../results).
 
+### Can I use the map with a keyboard?
+
+Yes. Press Tab to reach the map: it is a single stop, so the next Tab moves on to the county search. Then the arrow keys move to the nearest county (or, on the state maps, the nearest state) in that direction, the area's name and result appear beside it as they do when pointing with a mouse, and Enter or Space opens it. After you open a county from the search or the list, Tab returns to that county on the map. Screen readers announce each area's name and result. The county search and the county list give the same results without the map.
+
 ### How does the AI assistant check its figures?
 
 The assistant answers only from six data tools that read the published results, and each lookup is shown above the answer. After every answer, each figure in it is compared with all the values the tools returned in that turn: it counts as matched if it equals one of them rounded to 0 to 3 decimals, either as given or as a percentage. Years and whole numbers up to 12 are not checked. Figures that cannot be matched are listed under the answer. The check confirms that a number exists in the looked-up data, not that it belongs to the right county or indicator, so confirm important figures on the county pages. See [the AI assistant](ai_assistant.md#guardrails).

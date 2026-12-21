@@ -120,7 +120,7 @@ Common maternal and child health measures beyond the current four. Most are shar
 ## Explorer
 
 - [x] Download the current state view and the county table as CSV: buttons on the county list (every row matching the filters) and in the States tab (the year so far, and the counties shown), with data status and caveats on every row; columns in the [data dictionary](data_dictionary.md#explorer-downloads). (2026-12-20)
-- [ ] Keyboard access to the map (move between areas, open one with Enter).
+- [x] Keyboard access to the map: the map is one tab stop; the arrow keys move to the nearest county, or state on the state maps, in that direction (`nextMapArea` in `js/ews-tools.js`), showing its name and result, and Enter or Space opens it; each area is announced to screen readers with its result. Tested in `tests/js/ews-tools.test.js` (every scored county can be reached) and in headless Chromium; explained in the [FAQ](faq.md#can-i-use-the-map-with-a-keyboard). (2026-12-21)
 - [ ] Check the map colours for colour-blind readability; add text labels where colour alone carries meaning.
 - [ ] Shareable links: the address keeps the selected state, indicator and map option.
 - [ ] Print-friendly state summary.

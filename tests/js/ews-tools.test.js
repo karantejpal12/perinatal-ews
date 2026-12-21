@@ -371,3 +371,37 @@ test('CSV columns match the data dictionary, in order', () => {
   assert.deepEqual(documented('County downloads'), EWS.COUNTY_CSV);
   assert.deepEqual(documented('State download'), EWS.STATE_CSV);
 });
+
+test('map keyboard: arrow keys move to the nearest area that way', () => {
+  // A 3 x 3 grid of area centres (y grows downwards), with the centre one hidden.
+  const P = [[0, 0], [10, 0], [20, 0], [0, 10], null, [20, 10], [0, 20], [10, 20], [20, 20]];
+  assert.equal(EWS.nextMapArea(P, 0, 'ArrowRight'), 1);
+  assert.equal(EWS.nextMapArea(P, 0, 'ArrowDown'), 3);
+  assert.equal(EWS.nextMapArea(P, 2, 'ArrowLeft'), 1);
+  assert.equal(EWS.nextMapArea(P, 7, 'ArrowUp'), 1, 'skips the hidden centre area');
+  assert.equal(EWS.nextMapArea(P, 3, 'ArrowRight'), 5, 'skips the hidden centre area');
+  assert.equal(EWS.nextMapArea(P, 0, 'ArrowLeft'), -1, 'nothing to the left of the left edge');
+  assert.equal(EWS.nextMapArea(P, 0, 'ArrowUp'), -1);
+  assert.equal(EWS.nextMapArea(P, 0, 'Enter'), -1);
+  assert.equal(EWS.nextMapArea(P, 4, 'ArrowRight'), -1, 'no move from a hidden area');
+  // A far area straight ahead beats a nearer one well off to the side.
+  assert.equal(EWS.nextMapArea([[0, 0], [3, 9], [12, 1]], 0, 'ArrowRight'), 2);
+  // With nothing within the cone, the closest area on that side is used.
+  assert.equal(EWS.nextMapArea([[0, 0], [1, 30], [2, 50]], 0, 'ArrowRight'), 1);
+  assert.equal(EWS.firstMapArea(P), 0);
+  assert.equal(EWS.firstMapArea([null, [5, 5], [1, 2]]), 2);
+  assert.equal(EWS.firstMapArea([null]), -1);
+});
+
+test('map keyboard: every scored county can be reached with the arrow keys', () => {
+  // Centres from the published map file, projected roughly (longitude, inverted latitude).
+  const geo = JSON.parse(fs.readFileSync(path.join(__dirname, '../../results/map/counties.json'), 'utf8'));
+  const ring = f => { const g = f.geometry; return g.type === 'Polygon' ? g.coordinates[0] : g.coordinates[0][0]; };
+  const P = geo.features.map(f => { const r = ring(f); const m = r.reduce((a, p) => [a[0] + p[0], a[1] + p[1]], [0, 0]); return [m[0] / r.length, -m[1] / r.length]; });
+  const seen = new Set([EWS.firstMapArea(P)]), todo = [...seen];
+  while (todo.length) {
+    const i = todo.pop();
+    for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) { const j = EWS.nextMapArea(P, i, k); if (j >= 0 && !seen.has(j)) { seen.add(j); todo.push(j); } }
+  }
+  assert.equal(seen.size, P.length);
+});

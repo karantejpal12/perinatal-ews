@@ -429,6 +429,34 @@
     }));
   }
 
-  const api = { toCsv, COUNTY_CSV, countyCsv, STATE_CSV, stateLatestCsv, STATE_NAMES, COUNTIES_IN_STATE, CAVEATS, indicatorSet, lowerLabel, rateInterval, poissonInterval, indicatorInterval, isCountIndicator, formatRate, formatRange, denominatorWord, TOOLS, countyBrief, stateBrief, stateSummary, listCounties, nationalSummary, checkNumbers, findCounty, METHOD };
+  // Keyboard movement on the map. `points` holds each area's centre in screen
+  // order (x to the right, y downwards), or null for an area that is hidden.
+  // An arrow key moves to the closest area whose centre lies that way, within
+  // about 63 degrees of the arrow's direction if one does, otherwise anywhere
+  // on that side; a sideways step counts double, so the move follows the
+  // arrow. Returns the index to move to, or -1 when nothing lies that way.
+  const MAP_DIR = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
+  function nextMapArea(points, from, key) {
+    const d = MAP_DIR[key], a = points[from];
+    if (!d || !a) return -1;
+    let best = -1, bestScore = Infinity, inCone = false;
+    points.forEach((b, i) => {
+      if (!b || i === from) return;
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const along = dx * d[0] + dy * d[1], side = Math.abs(dx * d[1] - dy * d[0]);
+      if (along <= 0) return;
+      const cone = side <= 2 * along, score = along + 2 * side;
+      if ((cone && !inCone) || (cone === inCone && score < bestScore)) { best = i; bestScore = score; inCone = cone; }
+    });
+    return best;
+  }
+  // Where keyboard focus starts on the map: the area nearest the top-left corner.
+  function firstMapArea(points) {
+    let best = -1, bestScore = Infinity;
+    points.forEach((p, i) => { if (p && p[0] + p[1] < bestScore) { best = i; bestScore = p[0] + p[1]; } });
+    return best;
+  }
+
+  const api = { nextMapArea, firstMapArea, toCsv, COUNTY_CSV, countyCsv, STATE_CSV, stateLatestCsv, STATE_NAMES, COUNTIES_IN_STATE, CAVEATS, indicatorSet, lowerLabel, rateInterval, poissonInterval, indicatorInterval, isCountIndicator, formatRate, formatRange, denominatorWord, TOOLS, countyBrief, stateBrief, stateSummary, listCounties, nationalSummary, checkNumbers, findCounty, METHOD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.EWS = api;
 })(typeof window !== 'undefined' ? window : globalThis);
