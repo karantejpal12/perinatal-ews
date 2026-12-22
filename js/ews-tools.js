@@ -457,6 +457,47 @@
     return best;
   }
 
-  const api = { nextMapArea, firstMapArea, toCsv, COUNTY_CSV, countyCsv, STATE_CSV, stateLatestCsv, STATE_NAMES, COUNTIES_IN_STATE, CAVEATS, indicatorSet, lowerLabel, rateInterval, poissonInterval, indicatorInterval, isCountIndicator, formatRate, formatRange, denominatorWord, TOOLS, countyBrief, stateBrief, stateSummary, listCounties, nationalSummary, checkNumbers, findCounty, METHOD };
+  // Map colours. Every colour in a legend stays distinguishable from the others
+  // (and from "Not scored") with full red-green or blue-yellow colour blindness:
+  // tests/js/ews-tools.test.js simulates each and requires a colour difference
+  // (CIE 1976) of at least 9. The county types use the Okabe-Ito palette. The
+  // shaded scale starts at a mid-light blue so that its lowest step is not
+  // mistaken for an unscored area. notScored and noData are the page's
+  // --surface-2 and --nodata colours, in light and dark mode.
+  const MAP_COLOURS = {
+    alert: '#d03b3b', watch: '#e2a03a', stable: '#9cc9a3',
+    higher: '#c2410c', lower: '#2a78d6', inline: '#c9d3df',
+    high: '#d03b3b', review: '#e2a03a',
+    types: ['#0072b2', '#e69f00', '#56b4e9', '#009e73', '#d55e00', '#cc79a7', '#f0e442', '#5b6b7a'],
+    ramp: ['#c6dbef', '#0b4f9c'],
+    notScored: { light: '#eef1f5', dark: '#22262d' }, noData: { light: '#b9bcc2', dark: '#4a4f58' },
+  };
+  // Shaded scale for values from 0 to 1 (clamped), as a hex colour.
+  function mapRamp(t) {
+    const x = Math.max(0, Math.min(1, Number(t) || 0));
+    const [a, b] = MAP_COLOURS.ramp.map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
+    return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * x).toString(16).padStart(2, '0')).join('');
+  }
+  const typeColour = t => MAP_COLOURS.types[(Number(t) - 1) % MAP_COLOURS.types.length];
+  // Legend of each map option: [{ colour, label }], where colour is a hex colour
+  // or 'not-scored' / 'no-data' (drawn with the page's own colours). `opts`
+  // gives the county types (explorer.json's `types`) and the data year.
+  function mapLegend(metric, opts = {}) {
+    const C = MAP_COLOURS, out = [], add = (colour, label) => out.push({ colour, label });
+    if (metric === 'status' || metric === 'state_ytd') { add(C.alert, 'Alert'); add(C.watch, 'Watch'); add(C.stable, 'Stable'); }
+    else if (metric === 'risk') [0, 0.15, 0.3, 0.45, 0.6].forEach(v => add(mapRamp(v / 0.6), v === 0.6 ? '60%+' : pct(v, 0)));
+    else if (metric === 'state_outlook') { [0, 0.25, 0.5, 0.75, 1].forEach(v => add(mapRamp(v), pct(v, 0))); return out; }
+    else if (metric === 'similar') { add(C.higher, 'Higher than similar counties'); add(C.inline, 'In line'); add(C.lower, 'Lower'); }
+    else if (metric === 'persistent') [0, 1, 2, 3, 4, 5].forEach(v => add(mapRamp(v / 5), v === 0 ? 'Never in the highest fifth' : `${v} of 5 years${v === 3 ? ' (persistent: 3+)' : ''}`));
+    else if (metric === 'type') Object.entries(opts.types || {}).forEach(([t, v]) => add(typeColour(t), `Type ${t} (${v.counties}): ${v.description}`));
+    else if (metric === 'overdose') { [0, 15, 30, 45, 60].forEach(v => add(mapRamp(v / 60), v === 60 ? '60+ per 100,000' : String(v))); add('no-data', 'No published count (not zero)'); return out; }
+    else if (metric === 'need') { add(C.high, 'High priority'); add(C.review, 'For review'); add(C.inline, 'Not listed'); }
+    else if (metric === 'unusual') { add(C.review, opts.year ? `Unusual ${opts.year} record` : 'Unusual record'); add(C.inline, 'Nothing unusual'); }
+    else return out;
+    add('not-scored', 'Not scored');
+    return out;
+  }
+
+  const api = { MAP_COLOURS, mapRamp, typeColour, mapLegend, nextMapArea, firstMapArea, toCsv, COUNTY_CSV, countyCsv, STATE_CSV, stateLatestCsv, STATE_NAMES, COUNTIES_IN_STATE, CAVEATS, indicatorSet, lowerLabel, rateInterval, poissonInterval, indicatorInterval, isCountIndicator, formatRate, formatRange, denominatorWord, TOOLS, countyBrief, stateBrief, stateSummary, listCounties, nationalSummary, checkNumbers, findCounty, METHOD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.EWS = api;
 })(typeof window !== 'undefined' ? window : globalThis);

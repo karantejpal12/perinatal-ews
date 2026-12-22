@@ -405,3 +405,68 @@ test('map keyboard: every scored county can be reached with the arrow keys', () 
   }
   assert.equal(seen.size, P.length);
 });
+
+// Colour-blind check of the map legends: simulate full protanopia, deuteranopia
+// and tritanopia (Machado, Oliveira & Fernandes 2009, severity 1, on linear RGB)
+// and require a CIE 1976 colour difference of at least 9 between any two colours
+// shown in the same legend, including "Not scored" in light and dark mode.
+const CVD = {
+  normal: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+  protanopia: [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
+  deuteranopia: [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]],
+  tritanopia: [[1.255528, -0.076749, -0.178779], [-0.078411, 0.930809, 0.147602], [0.004733, 0.691367, 0.303900]],
+};
+const toLinear = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+function seenAsLab(hex, vision) {
+  const rgb = [1, 3, 5].map(i => toLinear(parseInt(hex.slice(i, i + 2), 16)));
+  const [r, g, b] = CVD[vision].map(row => Math.min(1, Math.max(0, row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2])));
+  const X = 0.4124 * r + 0.3576 * g + 0.1805 * b, Y = 0.2126 * r + 0.7152 * g + 0.0722 * b, Z = 0.0193 * r + 0.1192 * g + 0.9505 * b;
+  const f = t => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  const fx = f(X / 0.95047), fy = f(Y), fz = f(Z / 1.08883);
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+}
+const deltaE = (a, b, vision) => Math.hypot(...seenAsLab(a, vision).map((v, i) => v - seenAsLab(b, vision)[i]));
+const LEGEND_METRICS = ['status', 'state_ytd', 'state_outlook', 'risk', 'similar', 'persistent', 'type', 'overdose', 'need', 'unusual'];
+const EIGHT_TYPES = Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map(t => [t, { counties: 1, description: 'x' }]));
+
+test('every map legend stays distinguishable with colour blindness, in light and dark mode', () => {
+  const C = EWS.MAP_COLOURS;
+  for (const mode of ['light', 'dark']) {
+    for (const metric of LEGEND_METRICS) {
+      for (const types of [D.types, EIGHT_TYPES]) {
+        const items = EWS.mapLegend(metric, { types, year: D.year });
+        assert.ok(items.length >= 2, metric);
+        const hex = items.map(it => (it.colour === 'not-scored' ? C.notScored[mode] : it.colour === 'no-data' ? C.noData[mode] : it.colour));
+        hex.forEach(h => assert.match(h, /^#[0-9a-f]{6}$/, `${metric}: ${h}`));
+        for (const vision of Object.keys(CVD)) {
+          for (let i = 0; i < hex.length; i++) for (let j = i + 1; j < hex.length; j++) {
+            const d = deltaE(hex[i], hex[j], vision);
+            assert.ok(d >= 9, `${metric} (${mode} mode, ${vision}): "${items[i].label}" ${hex[i]} and "${items[j].label}" ${hex[j]} differ by only ${d.toFixed(1)}`);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('map legends match the colours drawn on the map', () => {
+  // Shaded scale: ends and clamping.
+  assert.equal(EWS.mapRamp(0), EWS.MAP_COLOURS.ramp[0]);
+  assert.equal(EWS.mapRamp(1), EWS.MAP_COLOURS.ramp[1]);
+  assert.equal(EWS.mapRamp(-1), EWS.mapRamp(0));
+  assert.equal(EWS.mapRamp(7), EWS.mapRamp(1));
+  // "Never in the highest fifth" is the first step of the persistence scale, as drawn.
+  const pers = EWS.mapLegend('persistent');
+  assert.deepEqual(pers.slice(0, 6).map(x => x.colour), [0, 1, 2, 3, 4, 5].map(v => EWS.mapRamp(v / 5)));
+  // Every county type has a legend entry in its own colour.
+  const types = EWS.mapLegend('type', { types: D.types });
+  assert.equal(types.length, Object.keys(D.types).length + 1);
+  for (const c of D.counties) if (c.type) assert.ok(types.some(t => t.colour === EWS.typeColour(c.type) && t.label.startsWith(`Type ${c.type} `)));
+  assert.equal(new Set(Object.keys(D.types).map(EWS.typeColour)).size, Object.keys(D.types).length);
+  assert.deepEqual(EWS.mapLegend('nonsense'), []);
+  // notScored and noData are the page's --surface-2 and --nodata colours.
+  const html = fs.readFileSync(path.join(__dirname, '../../app.html'), 'utf8');
+  const blocks = [...html.matchAll(/--surface-2:\s*(#[0-9a-f]{6});[^}]*?--nodata:\s*(#[0-9a-f]{6})/g)].map(m => [m[1], m[2]]);
+  assert.deepEqual(blocks, [[EWS.MAP_COLOURS.notScored.light, EWS.MAP_COLOURS.noData.light], [EWS.MAP_COLOURS.notScored.dark, EWS.MAP_COLOURS.noData.dark]]);
+  assert.doesNotMatch(html, /interpolateRgb|PAL\.types\[/, 'the map takes its colours from EWS.MAP_COLOURS');
+});

@@ -716,13 +716,8 @@ details.more[open] summary { margin-bottom: 10px; }
 
   /* ---------- map ---------- */
   let MAP = null;
-  const PAL = {
-    alert: '#d03b3b', watch: '#e2a03a', stable: '#9cc9a3', none: 'var(--surface-2)',
-    higher: '#c2410c', lower: '#2a78d6', inline: '#c9d3df',
-    high: '#d03b3b', review: '#e2a03a',
-    types: ['#2a78d6', '#e2a03a', '#7c4dbd', '#1f9e89', '#d03b3b', '#8a6d3b', '#5b6b7a', '#c2185b'],
-  };
-  const seq = (t) => d3.interpolateRgb('#e8eff8', '#0b4f9c')(Math.max(0, Math.min(1, t)));
+  const PAL = { ...window.EWS.MAP_COLOURS, none: 'var(--surface-2)' };
+  const seq = window.EWS.mapRamp;
   function mapValue(c, metric, ind) {
     const e = c.ind[ind];
     if (metric === 'status') return e ? { color: PAL[e.level] || PAL.none, text: LABEL[e.level] || e.level } : null;
@@ -734,9 +729,9 @@ details.more[open] summary { margin-bottom: 10px; }
     }
     if (metric === 'persistent') {
       const p = e && e.persistent; if (!p || !D.persistent) return null;
-      return { color: p.years_worst ? seq(p.years_worst / 5) : PAL.inline, text: persistentText(p) + (p.status === 'persistent' ? ' · persistent' : '') };
+      return { color: seq((p.years_worst || 0) / 5), text: persistentText(p) + (p.status === 'persistent' ? ' · persistent' : '') };
     }
-    if (metric === 'type') return c.type ? { color: PAL.types[(c.type - 1) % 8], text: `Type ${c.type}: ${(D.types[c.type] || {}).description || ''}` } : null;
+    if (metric === 'type') return c.type ? { color: window.EWS.typeColour(c.type), text: `Type ${c.type}: ${(D.types[c.type] || {}).description || ''}` } : null;
     if (metric === 'overdose') { const v = c.ctx && c.ctx.overdose_rate_2024; return v != null ? { color: seq(v / 60), text: `${v.toFixed(1)} overdose deaths per 100,000 (2024)` } : { color: 'var(--nodata)', text: 'no published 2024 overdose count (suppressed or not reported)' }; }
     if (metric === 'need') return c.need ? { color: PAL[c.need.priority], text: c.need.priority === 'high' ? 'High priority: ' + c.need.reasons : 'For review: ' + c.need.reasons } : { color: PAL.inline, text: 'Not on the list' };
     if (metric === 'unusual') return c.unusual ? { color: PAL.review, text: 'Unusual record: ' + c.unusual } : { color: PAL.inline, text: 'Nothing unusual found' };
@@ -744,16 +739,10 @@ details.more[open] summary { margin-bottom: 10px; }
   }
   function legend(metric) {
     const box = $('#map-legend'); box.textContent = '';
-    const item = (color, text) => box.append(el('span', {}, (() => { const i = el('i'); i.style.background = color; return i; })(), text));
-    if (metric === 'status') { item(PAL.alert, 'Alert'); item(PAL.watch, 'Watch'); item(PAL.stable, 'Stable'); }
-    else if (metric === 'risk') [0, 0.15, 0.3, 0.45, 0.6].forEach(v => item(seq(v / 0.6), v === 0.6 ? '60%+' : pct(v, 0)));
-    else if (metric === 'similar') { item(PAL.higher, 'Higher than similar counties'); item(PAL.inline, 'In line'); item(PAL.lower, 'Lower'); }
-    else if (metric === 'persistent') { item(PAL.inline, 'Never in the highest fifth'); [1, 2, 3, 4, 5].forEach(v => item(seq(v / 5), `${v} of 5 years${v === 3 ? ' (persistent: 3+)' : ''}`)); }
-    else if (metric === 'type') Object.entries(D.types || {}).forEach(([t, v]) => item(PAL.types[(t - 1) % 8], `Type ${t} (${v.counties}): ${v.description}`));
-    else if (metric === 'overdose') { [0, 15, 30, 45, 60].forEach(v => item(seq(v / 60), v === 60 ? '60+ per 100,000' : String(v))); item('var(--nodata)', 'No published count (not zero)'); return; }
-    else if (metric === 'need') { item(PAL.high, 'High priority'); item(PAL.review, 'For review'); item(PAL.inline, 'Not listed'); }
-    else if (metric === 'unusual') { item(PAL.review, `Unusual ${D.year} record`); item(PAL.inline, 'Nothing unusual'); }
-    item('var(--surface-2)', 'Not scored');
+    const SWATCH = { 'not-scored': 'var(--surface-2)', 'no-data': 'var(--nodata)' };
+    for (const { colour, label } of window.EWS.mapLegend(metric, { types: D.types, year: D.year })) {
+      const i = el('i'); i.style.background = SWATCH[colour] || colour; box.append(el('span', {}, i, label));
+    }
   }
   const STATE_FIPS_ABBR = { '01': 'AL', '02': 'AK', '04': 'AZ', '05': 'AR', '06': 'CA', '08': 'CO', '09': 'CT', '10': 'DE', '11': 'DC', '12': 'FL', '13': 'GA', '15': 'HI', '16': 'ID', '17': 'IL', '18': 'IN', '19': 'IA', '20': 'KS', '21': 'KY', '22': 'LA', '23': 'ME', '24': 'MD', '25': 'MA', '26': 'MI', '27': 'MN', '28': 'MS', '29': 'MO', '30': 'MT', '31': 'NE', '32': 'NV', '33': 'NH', '34': 'NJ', '35': 'NM', '36': 'NY', '37': 'NC', '38': 'ND', '39': 'OH', '40': 'OK', '41': 'OR', '42': 'PA', '44': 'RI', '45': 'SC', '46': 'SD', '47': 'TN', '48': 'TX', '49': 'UT', '50': 'VT', '51': 'VA', '53': 'WA', '54': 'WV', '55': 'WI', '56': 'WY' };
   function drawMap() {
@@ -787,8 +776,7 @@ details.more[open] summary { margin-bottom: 10px; }
     });
     syncMapKeys(!!stateMode);
     if (stateMode) {
-      if (metric === 'state_outlook') { const box = $('#map-legend'); box.textContent = ''; [0, 0.25, 0.5, 0.75, 1].forEach(v => { const i = el('i'); i.style.background = seq(v); box.append(el('span', {}, i, pct(v, 0))); }); }
-      else legend('status');
+      legend(metric);
       $('#map-note').textContent = metric === 'state_outlook'
         ? `Chance that the whole of ${y} will be flagged, projected from ${LATEST.ytd_label} and how each state's year usually ends. Select a state, or move to it with the arrow keys and press Enter, to open it.`
         : `Each state's births from ${LATEST.ytd_label} compared with the same months of earlier years (CDC provisional data). Select a state, or move to it with the arrow keys and press Enter, to open it.`;

@@ -145,3 +145,19 @@ def test_api_key_answers_match_the_code():
     tabs = re.findall(r'role="tab"[^>]*>([^<]+)</button>', html)
     assert "Ask AI" in tabs and "Run on your data" in tabs
     assert "Only for the Ask AI tab" in need and '"Run on your data"' in need
+
+
+def test_colour_blindness_answer_matches_the_code():
+    answer = _answer("Can I read the map with colour blindness?")
+    tools = TOOLS_JS.read_text(encoding="utf-8")
+    tests_js = (ROOT / "tests" / "js" / "ews-tools.test.js").read_text(encoding="utf-8")
+    # The threshold quoted is the one the JavaScript test enforces.
+    threshold = int(re.search(r"assert\.ok\(d >= (\d+),", tests_js).group(1))
+    assert f"ΔE of at least {threshold}" in answer
+    for vision in ("protanopia", "deuteranopia", "tritanopia"):
+        assert vision in answer and f"{vision}: [[" in tests_js
+    # County types use the Okabe-Ito colours (without black).
+    types = re.search(r"types: \[([^\]]+)\]", tools).group(1)
+    okabe_ito = {"#0072b2", "#e69f00", "#56b4e9", "#009e73", "#d55e00", "#cc79a7", "#f0e442"}
+    assert okabe_ito <= set(re.findall(r"#[0-9a-f]{6}", types)) and "Okabe-Ito" in answer
+    assert "light and dark mode" in answer and "'light', 'dark'" in tests_js

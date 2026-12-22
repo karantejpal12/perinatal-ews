@@ -66,6 +66,10 @@ Yes. *Download this list (CSV)* above the county list saves every county result 
 
 Yes. Press Tab to reach the map: it is a single stop, so the next Tab moves on to the county search. Then the arrow keys move to the nearest county (or, on the state maps, the nearest state) in that direction, the area's name and result appear beside it as they do when pointing with a mouse, and Enter or Space opens it. After you open a county from the search or the list, Tab returns to that county on the map. Screen readers announce each area's name and result. The county search and the county list give the same results without the map.
 
+### Can I read the map with colour blindness?
+
+The map's colours are chosen so that every colour in a legend can be told apart from the others, and from the grey of counties that are not scored, with red-green or blue-yellow colour blindness. The tests simulate full protanopia, deuteranopia and tritanopia (Machado, Oliveira and Fernandes, 2009) and require a clear colour difference (CIE 1976 ΔE of at least 9) between every pair, in light and dark mode. The county types use the Okabe-Ito palette, and the shaded scales start at a mid-light blue, so the lowest step is not mistaken for an unscored county. Every legend entry is also written out, and pointing at an area (or moving to it with the arrow keys) shows its status or value as text.
+
 ### How does the AI assistant check its figures?
 
 The assistant answers only from six data tools that read the published results, and each lookup is shown above the answer. After every answer, each figure in it is compared with all the values the tools returned in that turn: it counts as matched if it equals one of them rounded to 0 to 3 decimals, either as given or as a percentage. Years and whole numbers up to 12 are not checked. Figures that cannot be matched are listed under the answer. The check confirms that a number exists in the looked-up data, not that it belongs to the right county or indicator, so confirm important figures on the county pages. See [the AI assistant](ai_assistant.md#guardrails).
