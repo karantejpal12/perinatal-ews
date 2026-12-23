@@ -718,9 +718,11 @@ details.more[open] summary { margin-bottom: 10px; }
   let MAP = null;
   const PAL = { ...window.EWS.MAP_COLOURS, none: 'var(--surface-2)' };
   const seq = window.EWS.mapRamp;
+  // Status fill: the colour, with the alert or watch pattern drawn over it (SVG patterns made in initMap).
+  const statusFill = level => (window.EWS.MAP_PATTERNS[level] ? `url(#map-pat-${level})` : PAL[level]);
   function mapValue(c, metric, ind) {
     const e = c.ind[ind];
-    if (metric === 'status') return e ? { color: PAL[e.level] || PAL.none, text: LABEL[e.level] || e.level } : null;
+    if (metric === 'status') return e ? { color: statusFill(e.level) || PAL.none, text: LABEL[e.level] || e.level } : null;
     if (metric === 'risk') return e && e.risk != null ? { color: seq(e.risk / 0.6), text: `${pct(e.risk, 0)} risk of a ${D.forecast_year} flag` } : null;
     if (metric === 'similar') {
       if (!e || !e.similar) return null;
@@ -740,8 +742,8 @@ details.more[open] summary { margin-bottom: 10px; }
   function legend(metric) {
     const box = $('#map-legend'); box.textContent = '';
     const SWATCH = { 'not-scored': 'var(--surface-2)', 'no-data': 'var(--nodata)' };
-    for (const { colour, label } of window.EWS.mapLegend(metric, { types: D.types, year: D.year })) {
-      const i = el('i'); i.style.background = SWATCH[colour] || colour; box.append(el('span', {}, i, label));
+    for (const { colour, label, pattern } of window.EWS.mapLegend(metric, { types: D.types, year: D.year })) {
+      const i = el('i'); i.style.background = window.EWS.mapPatternCss(pattern, SWATCH[colour] || colour); box.append(el('span', {}, i, label));
     }
   }
   const STATE_FIPS_ABBR = { '01': 'AL', '02': 'AK', '04': 'AZ', '05': 'AR', '06': 'CA', '08': 'CO', '09': 'CT', '10': 'DE', '11': 'DC', '12': 'FL', '13': 'GA', '15': 'HI', '16': 'ID', '17': 'IL', '18': 'IN', '19': 'IA', '20': 'KS', '21': 'KY', '22': 'LA', '23': 'ME', '24': 'MD', '25': 'MA', '26': 'MI', '27': 'MN', '28': 'MS', '29': 'MO', '30': 'MT', '31': 'NE', '32': 'NV', '33': 'NH', '34': 'NJ', '35': 'NM', '36': 'NY', '37': 'NC', '38': 'ND', '39': 'OH', '40': 'OK', '41': 'OR', '42': 'PA', '44': 'RI', '45': 'SC', '46': 'SD', '47': 'TN', '48': 'TX', '49': 'UT', '50': 'VT', '51': 'VA', '53': 'WA', '54': 'WV', '55': 'WI', '56': 'WY' };
@@ -767,7 +769,7 @@ details.more[open] summary { margin-bottom: 10px; }
     MAP.states.classed('on', !!stateMode).each(function (f) {
       const ab = STATE_FIPS_ABBR[f.id]; const e = stateMode && ab && LATEST.states_data[ab] && LATEST.states_data[ab].ind[ind];
       const outlookMode = metric === 'state_outlook';
-      const color = !e ? 'var(--surface-2)' : outlookMode ? (e.outlook ? seq(e.outlook.p_flag) : 'var(--surface-2)') : (PAL[e.level] || 'var(--surface-2)');
+      const color = !e ? 'var(--surface-2)' : outlookMode ? (e.outlook ? seq(e.outlook.p_flag) : 'var(--surface-2)') : (statusFill(e.level) || 'var(--surface-2)');
       this.style.fill = stateMode ? color : '';
       const nm = ab ? (window.EWS.STATE_NAMES[ab] || ab) : '';
       this.__tip = !e ? nm : outlookMode ? (e.outlook ? `${nm} · full ${y} projected ${latestRate(ind, e.outlook.proj)} (80% range ${latestRange(ind, e.outlook.lo, e.outlook.hi)}); chance of a flag ${pct(e.outlook.p_flag, 0)}` : nm)
@@ -806,6 +808,15 @@ details.more[open] summary { margin-bottom: 10px; }
       const svg = d3.select(wrap).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'group')
         .attr('aria-label', 'Map of US counties with 100,000+ residents, coloured by the selected measure. Use the arrow keys to move between areas and Enter to open one.').attr('tabindex', -1);
       const tip = el('div', { class: 'map-tip', hidden: '' });
+      // Alert and watch patterns (cross-hatching and diagonal hatching over the status colour).
+      const defs = svg.append('defs');
+      for (const [level, kind] of Object.entries(window.EWS.MAP_PATTERNS)) {
+        const pt = defs.append('pattern').attr('id', 'map-pat-' + level).attr('patternUnits', 'userSpaceOnUse')
+          .attr('width', 4).attr('height', 4).attr('patternTransform', 'rotate(45)');
+        pt.append('rect').attr('width', 4).attr('height', 4).attr('fill', PAL[level]);
+        pt.append('line').attr('x1', 2).attr('y1', 0).attr('x2', 2).attr('y2', 4).attr('stroke', 'rgba(0,0,0,.6)').attr('stroke-width', 1.4);
+        if (kind === 'cross') pt.append('line').attr('x1', 0).attr('y1', 2).attr('x2', 4).attr('y2', 2).attr('stroke', 'rgba(0,0,0,.6)').attr('stroke-width', 1.4);
+      }
       const states = svg.append('g').selectAll('path').data(st.features).join('path').attr('class', 'st').attr('d', path)
         .on('mousemove', function (ev) {
           if (!this.__tip || !$('#m-metric').value.startsWith('state_')) return;

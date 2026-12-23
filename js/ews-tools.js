@@ -479,12 +479,26 @@
     return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * x).toString(16).padStart(2, '0')).join('');
   }
   const typeColour = t => MAP_COLOURS.types[(Number(t) - 1) % MAP_COLOURS.types.length];
+  // Status maps also mark alert and watch areas with a pattern, so they can be
+  // told apart without colour (greyscale print, or readers who cannot tell the
+  // colours apart): alert is cross-hatched, watch has diagonal hatching and
+  // stable is plain. The map draws them as SVG patterns over the status colour;
+  // legend swatches use mapPatternCss.
+  const MAP_PATTERNS = { alert: 'cross', watch: 'hatch' };
+  const PATTERN_INK = 'rgba(0,0,0,.6)';
+  function mapPatternCss(pattern, colour) {
+    const line = deg => `repeating-linear-gradient(${deg}deg, ${PATTERN_INK} 0 1.5px, transparent 1.5px 4px)`;
+    if (pattern === 'hatch') return `${line(45)}, ${colour}`;
+    if (pattern === 'cross') return `${line(45)}, ${line(-45)}, ${colour}`;
+    return colour;
+  }
   // Legend of each map option: [{ colour, label }], where colour is a hex colour
-  // or 'not-scored' / 'no-data' (drawn with the page's own colours). `opts`
+  // or 'not-scored' / 'no-data' (drawn with the page's own colours), plus
+  // `pattern` ('cross' or 'hatch') where the map also draws one. `opts`
   // gives the county types (explorer.json's `types`) and the data year.
   function mapLegend(metric, opts = {}) {
-    const C = MAP_COLOURS, out = [], add = (colour, label) => out.push({ colour, label });
-    if (metric === 'status' || metric === 'state_ytd') { add(C.alert, 'Alert'); add(C.watch, 'Watch'); add(C.stable, 'Stable'); }
+    const C = MAP_COLOURS, out = [], add = (colour, label, pattern) => out.push(pattern ? { colour, label, pattern } : { colour, label });
+    if (metric === 'status' || metric === 'state_ytd') { add(C.alert, 'Alert (cross-hatched)', MAP_PATTERNS.alert); add(C.watch, 'Watch (hatched)', MAP_PATTERNS.watch); add(C.stable, 'Stable'); }
     else if (metric === 'risk') [0, 0.15, 0.3, 0.45, 0.6].forEach(v => add(mapRamp(v / 0.6), v === 0.6 ? '60%+' : pct(v, 0)));
     else if (metric === 'state_outlook') { [0, 0.25, 0.5, 0.75, 1].forEach(v => add(mapRamp(v), pct(v, 0))); return out; }
     else if (metric === 'similar') { add(C.higher, 'Higher than similar counties'); add(C.inline, 'In line'); add(C.lower, 'Lower'); }
@@ -498,6 +512,6 @@
     return out;
   }
 
-  const api = { MAP_COLOURS, mapRamp, typeColour, mapLegend, nextMapArea, firstMapArea, toCsv, COUNTY_CSV, countyCsv, STATE_CSV, stateLatestCsv, STATE_NAMES, COUNTIES_IN_STATE, CAVEATS, indicatorSet, lowerLabel, rateInterval, poissonInterval, indicatorInterval, isCountIndicator, formatRate, formatRange, denominatorWord, TOOLS, countyBrief, stateBrief, stateSummary, listCounties, nationalSummary, checkNumbers, findCounty, METHOD };
+  const api = { MAP_COLOURS, MAP_PATTERNS, mapPatternCss, mapRamp, typeColour, mapLegend, nextMapArea, firstMapArea, toCsv, COUNTY_CSV, countyCsv, STATE_CSV, stateLatestCsv, STATE_NAMES, COUNTIES_IN_STATE, CAVEATS, indicatorSet, lowerLabel, rateInterval, poissonInterval, indicatorInterval, isCountIndicator, formatRate, formatRange, denominatorWord, TOOLS, countyBrief, stateBrief, stateSummary, listCounties, nationalSummary, checkNumbers, findCounty, METHOD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.EWS = api;
 })(typeof window !== 'undefined' ? window : globalThis);

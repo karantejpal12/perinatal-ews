@@ -470,3 +470,27 @@ test('map legends match the colours drawn on the map', () => {
   assert.deepEqual(blocks, [[EWS.MAP_COLOURS.notScored.light, EWS.MAP_COLOURS.noData.light], [EWS.MAP_COLOURS.notScored.dark, EWS.MAP_COLOURS.noData.dark]]);
   assert.doesNotMatch(html, /interpolateRgb|PAL\.types\[/, 'the map takes its colours from EWS.MAP_COLOURS');
 });
+
+test('status maps can be read without colour: alert and watch carry patterns', () => {
+  // Greyscale lightness (CIE L*) of each legend colour; entries closer than 9 must differ in pattern.
+  const C = EWS.MAP_COLOURS, L = hex => seenAsLab(hex, 'normal')[0];
+  for (const metric of ['status', 'state_ytd']) {
+    const items = EWS.mapLegend(metric);
+    assert.deepEqual(items.map(x => x.pattern || null), ['cross', 'hatch', null, null], metric);
+    for (const mode of ['light', 'dark']) {
+      const hex = items.map(it => (it.colour === 'not-scored' ? C.notScored[mode] : it.colour));
+      for (let i = 0; i < hex.length; i++) for (let j = i + 1; j < hex.length; j++) {
+        if ((items[i].pattern || '') !== (items[j].pattern || '')) continue;
+        assert.ok(Math.abs(L(hex[i]) - L(hex[j])) >= 9, `${metric} (${mode}): "${items[i].label}" and "${items[j].label}" look alike in greyscale`);
+      }
+    }
+  }
+  // Legend swatches draw the same pattern as the map.
+  assert.equal(EWS.mapPatternCss(undefined, '#123456'), '#123456');
+  assert.match(EWS.mapPatternCss('hatch', C.watch), /^repeating-linear-gradient\(45deg, .*\), #e2a03a$/);
+  assert.equal((EWS.mapPatternCss('cross', C.alert).match(/repeating-linear-gradient/g) || []).length, 2);
+  // The map defines one SVG pattern per patterned status and fills those areas with it.
+  const html = fs.readFileSync(path.join(__dirname, '../../app.html'), 'utf8');
+  assert.match(html, /url\(#map-pat-\$\{level\}\)/);
+  assert.match(html, /'map-pat-' \+ level/);
+});
