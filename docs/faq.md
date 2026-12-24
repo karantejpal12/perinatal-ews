@@ -62,6 +62,10 @@ The outlook projects each state's full-year rate from the months so far and how 
 
 Yes. *Download this list (CSV)* above the county list saves every county result that matches the filters, and the States tab has one download for the year so far and one for the state's counties. Each row says whether the data are final or provisional and carries the indicator's reporting caveat. Rates are proportions (0.0823 means 8.23%). The columns are in the [data dictionary](data_dictionary.md#explorer-downloads), and the complete results files are in [`results/`](../results).
 
+### Can I share a link to what I am looking at?
+
+Yes. The address in the browser keeps your choices: the map option and its indicator, the county list's filters, the open county or state, and the indicator set on the States tab. Copy the address, or use a county's share link, and whoever opens it sees the same view. Choices that are still the defaults are left out of the address, and a link with an option the explorer no longer offers opens with the default instead.
+
 ### Can I use the map with a keyboard?
 
 Yes. Press Tab to reach the map: it is a single stop, so the next Tab moves on to the county search. Then the arrow keys move to the nearest county (or, on the state maps, the nearest state) in that direction, the area's name and result appear beside it as they do when pointing with a mouse, and Enter or Space opens it. After you open a county from the search or the list, Tab returns to that county on the map. Screen readers announce each area's name and result. The county search and the county list give the same results without the map.

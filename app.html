@@ -475,6 +475,26 @@ details.more[open] summary { margin-bottom: 10px; }
   const CAVEAT = window.EWS.CAVEATS;
   // One note per indicator with a caveat, for views that show several indicators at once.
   // Fill an indicator menu; with the added measures present, the two sets go in labelled groups.
+  // Shareable links: the query string keeps the map option, the map's indicator,
+  // the county list's filters and the States tab's indicator set
+  // (EWS.readView / EWS.viewSearch); the hash keeps the open county, state or tab.
+  const VIEW_CONTROLS = { map: '#m-metric', ind: '#m-ind', list_ind: '#f-ind', list_state: '#f-state', level: '#f-level', set: '#st-set' };
+  const viewDefaults = () => ({ map: LATEST ? 'state_ytd' : 'status', ind: 'gestational_hypertension', list_ind: '', list_state: '', level: 'flag', set: 'core' });
+  function viewAllowed() {
+    const out = {};
+    for (const [k, sel] of Object.entries(VIEW_CONTROLS)) out[k] = [...$(sel).options].map(o => o.value).filter(v => LATEST || k !== 'map' || !v.startsWith('state_'));
+    return out;
+  }
+  function applyView() {
+    const v = window.EWS.readView(location.search, viewAllowed());
+    for (const [k, sel] of Object.entries(VIEW_CONTROLS)) if (k in v) $(sel).value = v[k];
+  }
+  function saveView() {
+    const view = {};
+    for (const [k, sel] of Object.entries(VIEW_CONTROLS)) view[k] = $(sel).value;
+    const q = window.EWS.viewSearch(view, viewDefaults());
+    if (q !== location.search) history.replaceState(null, '', location.pathname + q + location.hash);
+  }
   function fillIndicators(sel) {
     const sets = window.EWS.indicatorSet;
     const more = sets(D, 'more');
@@ -1100,22 +1120,23 @@ details.more[open] summary { margin-bottom: 10px; }
     fillIndicators($('#f-ind'));
     if (window.EWS.indicatorSet(D, 'more').length) $('#hero-sub').textContent += ` It also tracks ${window.EWS.indicatorSet(D, 'more').map(k => window.EWS.lowerLabel(D.indicators[k])).join(', ').replace(/, ([^,]*)$/, ' and $1')}.`;
     for (const s of [...new Set(D.counties.map(c => c.state))].sort()) $('#f-state').append(el('option', { value: s, text: (window.EWS.STATE_NAMES[s] || s) }));
-    ['#f-ind', '#f-state', '#f-level'].forEach(s => $(s).addEventListener('change', drawList));
+    ['#f-ind', '#f-state', '#f-level'].forEach(s => $(s).addEventListener('change', () => { drawList(); saveView(); }));
     $('#f-csv').addEventListener('click', () => {
       const parts = [$('#f-state').value, $('#f-ind').value, $('#f-level').value].filter(Boolean).join('-').replace(/_/g, '-');
       downloadCsv(`perinatal-ews-county-list-${D.year}-${parts}.csv`, window.EWS.countyCsv(D, listRows));
     });
-    $('#f-reset').addEventListener('click', () => { $('#f-ind').value = ''; $('#f-state').value = ''; $('#f-level').value = 'flag'; drawList(); });
-    drawList();
+    $('#f-reset').addEventListener('click', () => { $('#f-ind').value = ''; $('#f-state').value = ''; $('#f-level').value = 'flag'; drawList(); saveView(); });
     const states = [...new Set(D.counties.map(c => c.state))].sort();
     for (const s of states) $('#st-pick').append(el('option', { value: s, text: (window.EWS.STATE_NAMES[s] || s) }));
     $('#st-pick').value = 'GA';
-    ['#st-pick', '#st-sort', '#st-only', '#st-set'].forEach(s => (document.querySelector(s)).addEventListener('change', () => { drawState($('#st-pick').value); history.replaceState(null, '', '#state-' + $('#st-pick').value); }));
+    ['#st-pick', '#st-sort', '#st-only', '#st-set'].forEach(s => (document.querySelector(s)).addEventListener('change', () => { drawState($('#st-pick').value); history.replaceState(null, '', location.search + '#state-' + $('#st-pick').value); saveView(); }));
     window.initAssistant(D);
-    latestReady.then(() => { if (LATEST) { D.latest = LATEST; const st = location.hash.match(/^#state-([A-Z]{2})$/); if (st) drawState(st[1]); else if (!$('#view-states').hidden) drawState($('#st-pick').value); drawMap(); } });
     fillIndicators($('#m-ind'));
     $('#m-ind').value = 'gestational_hypertension';
-    ['#m-metric', '#m-ind'].forEach(s => $(s).addEventListener('change', drawMap));
+    applyView();
+    drawList();
+    latestReady.then(() => { if (LATEST) { D.latest = LATEST; applyView(); const st = location.hash.match(/^#state-([A-Z]{2})$/); if (st) drawState(st[1]); else if (!$('#view-states').hidden) drawState($('#st-pick').value); drawMap(); } });
+    ['#m-metric', '#m-ind'].forEach(s => $(s).addEventListener('change', () => { drawMap(); saveView(); }));
     initMap();
     const route = () => {
       const st = location.hash.match(/^#state-([A-Z]{2})$/);

@@ -494,3 +494,29 @@ test('status maps can be read without colour: alert and watch carry patterns', (
   assert.match(html, /url\(#map-pat-\$\{level\}\)/);
   assert.match(html, /'map-pat-' \+ level/);
 });
+
+test('shareable links: the address keeps the explorer choices and ignores bad values', () => {
+  const allowed = { map: ['status', 'risk', 'state_ytd'], ind: ['low_birth_weight', 'gestational_hypertension'], list_ind: ['', 'low_birth_weight'],
+    list_state: ['', 'GA'], level: ['flag', 'alert'], set: ['core', 'more'] };
+  const defaults = { map: 'state_ytd', ind: 'gestational_hypertension', list_ind: '', list_state: '', level: 'flag', set: 'core' };
+  const view = { map: 'risk', ind: 'low_birth_weight', list_ind: 'low_birth_weight', list_state: 'GA', level: 'alert', set: 'more' };
+  const q = EWS.viewSearch(view, defaults);
+  assert.equal(q, '?map=risk&ind=low_birth_weight&list_ind=low_birth_weight&list_state=GA&level=alert&set=more');
+  assert.deepEqual(EWS.readView(q, allowed), view);
+  // Defaults are left out, so the plain address stays plain.
+  assert.equal(EWS.viewSearch(defaults, defaults), '');
+  assert.equal(EWS.viewSearch({ ...defaults, map: 'status' }, defaults), '?map=status');
+  // An empty choice that is not the default (all statuses, say) is kept and read back.
+  assert.deepEqual(EWS.readView(EWS.viewSearch({ ...defaults, list_ind: '' }, { ...defaults, list_ind: 'low_birth_weight' }), allowed), { list_ind: '' });
+  // Unknown keys, values not offered and outdated options are dropped.
+  assert.deepEqual(EWS.readView('?map=nope&ind=low_birth_weight&list_state=ZZ&foo=1', allowed), { ind: 'low_birth_weight' });
+  assert.deepEqual(EWS.readView('', allowed), {});
+  assert.deepEqual(EWS.readView('?map=risk', {}), {});
+  // Every key is wired to a control in the explorer, and every map option and indicator can be linked.
+  const html = fs.readFileSync(path.join(__dirname, '../../app.html'), 'utf8');
+  const wired = html.match(/const VIEW_CONTROLS = \{([^}]*)\}/)[1];
+  assert.deepEqual([...wired.matchAll(/(\w+): '#/g)].map(m => m[1]), EWS.VIEW_KEYS);
+  for (const m of [...html.matchAll(/<option value="(\w+)"[^>]*>/g)].map(m => m[1]).filter(v => /^(state_|status|similar|persistent|type|overdose|need|unusual|risk)/.test(v)))
+    assert.match(EWS.viewSearch({ map: m }), new RegExp(`^\\?map=${m}$`));
+  for (const k of Object.keys(D.indicators)) assert.deepEqual(EWS.readView(EWS.viewSearch({ ind: k }), { ind: Object.keys(D.indicators) }), { ind: k });
+});

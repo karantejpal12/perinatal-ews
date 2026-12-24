@@ -512,6 +512,33 @@
     return out;
   }
 
-  const api = { MAP_COLOURS, MAP_PATTERNS, mapPatternCss, mapRamp, typeColour, mapLegend, nextMapArea, firstMapArea, toCsv, COUNTY_CSV, countyCsv, STATE_CSV, stateLatestCsv, STATE_NAMES, COUNTIES_IN_STATE, CAVEATS, indicatorSet, lowerLabel, rateInterval, poissonInterval, indicatorInterval, isCountIndicator, formatRate, formatRange, denominatorWord, TOOLS, countyBrief, stateBrief, stateSummary, listCounties, nationalSummary, checkNumbers, findCounty, METHOD };
+  // Shareable links. The address's query string keeps the explorer's choices
+  // (the hash keeps the open county, state or tab): `map` is the map option,
+  // `ind` the map's indicator, `list_ind`, `list_state` and `level` the county
+  // list's filters and `set` the States tab's indicator set. readView keeps
+  // only the keys in VIEW_KEYS whose value is one of `allowed[key]`, so an
+  // edited or outdated link falls back to the defaults instead of breaking
+  // the page. viewSearch writes the choices back, leaving out those equal to
+  // `defaults`, and returns '' when nothing differs.
+  const VIEW_KEYS = ['map', 'ind', 'list_ind', 'list_state', 'level', 'set'];
+  function readView(search, allowed = {}) {
+    const p = new URLSearchParams(String(search || '').replace(/^\?/, '')), out = {};
+    for (const k of VIEW_KEYS) {
+      const v = p.get(k);
+      if (v != null && Array.isArray(allowed[k]) && allowed[k].includes(v)) out[k] = v;
+    }
+    return out;
+  }
+  function viewSearch(view = {}, defaults = {}) {
+    const p = new URLSearchParams();
+    for (const k of VIEW_KEYS) {
+      const v = view[k] == null ? '' : String(view[k]), d = defaults[k] == null ? '' : String(defaults[k]);
+      if (v !== d) p.set(k, v);
+    }
+    const s = p.toString();
+    return s ? '?' + s : '';
+  }
+
+  const api = { VIEW_KEYS, readView, viewSearch, MAP_COLOURS, MAP_PATTERNS, mapPatternCss, mapRamp, typeColour, mapLegend, nextMapArea, firstMapArea, toCsv, COUNTY_CSV, countyCsv, STATE_CSV, stateLatestCsv, STATE_NAMES, COUNTIES_IN_STATE, CAVEATS, indicatorSet, lowerLabel, rateInterval, poissonInterval, indicatorInterval, isCountIndicator, formatRate, formatRange, denominatorWord, TOOLS, countyBrief, stateBrief, stateSummary, listCounties, nationalSummary, checkNumbers, findCounty, METHOD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.EWS = api;
 })(typeof window !== 'undefined' ? window : globalThis);
