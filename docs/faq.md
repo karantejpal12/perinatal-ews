@@ -62,6 +62,10 @@ The outlook projects each state's full-year rate from the months so far and how 
 
 Yes. *Download this list (CSV)* above the county list saves every county result that matches the filters, and the States tab has one download for the year so far and one for the state's counties. Each row says whether the data are final or provisional and carries the indicator's reporting caveat. Rates are proportions (0.0823 means 8.23%). The columns are in the [data dictionary](data_dictionary.md#explorer-downloads), and the complete results files are in [`results/`](../results).
 
+### Can I print a state summary or save it as a PDF?
+
+Yes. On the States tab, choose a state and select *Print or save as PDF* (or use the browser's own print command while the States tab is open). The printout opens every section, including how the results were calculated and the tables by mother's race, prints in light colours with the tables at full width, and leaves out the buttons and menus. A heading at the top names the state, says which part is this year's provisional data (and when it was retrieved) and which is the final county data, and gives the date printed and the page's address, so a reader can open the same view. Choose *Save as PDF* as the printer to keep a file; it is named after the state and the latest month of data. The indicator chosen in each table, and the county list's sort and filter, print as they are shown.
+
 ### Can I share a link to what I am looking at?
 
 Yes. The address in the browser keeps your choices: the map option and its indicator, the county list's filters, the open county or state, and the indicator set on the States tab. Copy the address, or use a county's share link, and whoever opens it sees the same view. Choices that are still the defaults are left out of the address, and a link with an option the explorer no longer offers opens with the default instead.

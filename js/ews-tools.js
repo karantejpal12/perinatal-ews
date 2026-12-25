@@ -539,6 +539,20 @@
     return s ? '?' + s : '';
   }
 
-  const api = { VIEW_KEYS, readView, viewSearch, MAP_COLOURS, MAP_PATTERNS, mapPatternCss, mapRamp, typeColour, mapLegend, nextMapArea, firstMapArea, toCsv, COUNTY_CSV, countyCsv, STATE_CSV, stateLatestCsv, STATE_NAMES, COUNTIES_IN_STATE, CAVEATS, indicatorSet, lowerLabel, rateInterval, poissonInterval, indicatorInterval, isCountIndicator, formatRate, formatRange, denominatorWord, TOOLS, countyBrief, stateBrief, stateSummary, listCounties, nationalSummary, checkNumbers, findCounty, METHOD };
+  // Printed state summary. The States tab prints with this heading above it:
+  // the state, what each part of the page covers (year so far, provisional;
+  // county detail, final) and, when `opts.url` is given, where and when it was
+  // printed, so a printout can be traced back to the same view. `title` is the
+  // document title while printing, which browsers use to name a saved PDF.
+  function printHeading(D, L, st, opts = {}) {
+    const name = STATE_NAMES[st] || st, now = L && L.states_data && L.states_data[st], lines = [];
+    if (now) lines.push(`${L.ytd_year} so far: ${L.ytd_label}, CDC provisional data retrieved ${L.updated}; provisional results are revised monthly.`);
+    lines.push(`County detail: ${D.year}, CDC final data; only counties with 100,000+ residents are scored.`);
+    if (opts.url) lines.push(`Printed${opts.date ? ' ' + opts.date : ''} from ${opts.url}`);
+    const stamp = now ? `${L.ytd_year}-${String(L.ytd_through_month).padStart(2, '0')}` : String(D.year);
+    return { heading: `State summary: ${name}`, lines, title: `perinatal-ews ${st} state summary ${stamp}` };
+  }
+
+  const api = { printHeading, VIEW_KEYS, readView, viewSearch, MAP_COLOURS, MAP_PATTERNS, mapPatternCss, mapRamp, typeColour, mapLegend, nextMapArea, firstMapArea, toCsv, COUNTY_CSV, countyCsv, STATE_CSV, stateLatestCsv, STATE_NAMES, COUNTIES_IN_STATE, CAVEATS, indicatorSet, lowerLabel, rateInterval, poissonInterval, indicatorInterval, isCountIndicator, formatRate, formatRange, denominatorWord, TOOLS, countyBrief, stateBrief, stateSummary, listCounties, nationalSummary, checkNumbers, findCounty, METHOD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.EWS = api;
 })(typeof window !== 'undefined' ? window : globalThis);

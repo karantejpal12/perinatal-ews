@@ -464,10 +464,11 @@ test('map legends match the colours drawn on the map', () => {
   for (const c of D.counties) if (c.type) assert.ok(types.some(t => t.colour === EWS.typeColour(c.type) && t.label.startsWith(`Type ${c.type} `)));
   assert.equal(new Set(Object.keys(D.types).map(EWS.typeColour)).size, Object.keys(D.types).length);
   assert.deepEqual(EWS.mapLegend('nonsense'), []);
-  // notScored and noData are the page's --surface-2 and --nodata colours.
+  // notScored and noData are the page's --surface-2 and --nodata colours (light, dark, and light again when printing).
   const html = fs.readFileSync(path.join(__dirname, '../../app.html'), 'utf8');
   const blocks = [...html.matchAll(/--surface-2:\s*(#[0-9a-f]{6});[^}]*?--nodata:\s*(#[0-9a-f]{6})/g)].map(m => [m[1], m[2]]);
-  assert.deepEqual(blocks, [[EWS.MAP_COLOURS.notScored.light, EWS.MAP_COLOURS.noData.light], [EWS.MAP_COLOURS.notScored.dark, EWS.MAP_COLOURS.noData.dark]]);
+  const light = [EWS.MAP_COLOURS.notScored.light, EWS.MAP_COLOURS.noData.light];
+  assert.deepEqual(blocks, [light, [EWS.MAP_COLOURS.notScored.dark, EWS.MAP_COLOURS.noData.dark], light]);
   assert.doesNotMatch(html, /interpolateRgb|PAL\.types\[/, 'the map takes its colours from EWS.MAP_COLOURS');
 });
 
@@ -519,4 +520,24 @@ test('shareable links: the address keeps the explorer choices and ignores bad va
   for (const m of [...html.matchAll(/<option value="(\w+)"[^>]*>/g)].map(m => m[1]).filter(v => /^(state_|status|similar|persistent|type|overdose|need|unusual|risk)/.test(v)))
     assert.match(EWS.viewSearch({ map: m }), new RegExp(`^\\?map=${m}$`));
   for (const k of Object.keys(D.indicators)) assert.deepEqual(EWS.readView(EWS.viewSearch({ ind: k }), { ind: Object.keys(D.indicators) }), { ind: k });
+});
+
+test('printed state summary: the heading names the state, both data sources and where it was printed', () => {
+  const P = EWS.printHeading(D, L, 'GA', { url: 'https://example.org/app.html?set=more#state-GA', date: '2026-12-25' });
+  assert.equal(P.heading, 'State summary: Georgia');
+  assert.match(P.lines[0], new RegExp(`^${L.ytd_year} so far: ${L.ytd_label}, CDC provisional data retrieved ${L.updated};`));
+  assert.match(P.lines[1], new RegExp(`^County detail: ${D.year}, CDC final data`));
+  assert.equal(P.lines[2], 'Printed 2026-12-25 from https://example.org/app.html?set=more#state-GA');
+  assert.equal(P.title, `perinatal-ews GA state summary ${L.ytd_year}-${String(L.ytd_through_month).padStart(2, '0')}`);
+  // Every state in the year-so-far data gets a named heading; without it (or before it loads) only the county detail is described.
+  for (const st of Object.keys(L.states_data)) assert.doesNotMatch(EWS.printHeading(D, L, st).heading, /: [A-Z]{2}$/);
+  const noLatest = EWS.printHeading(D, null, 'GA');
+  assert.equal(noLatest.lines.length, 1);
+  assert.equal(noLatest.title, `perinatal-ews GA state summary ${D.year}`);
+  // The explorer offers it on the States tab and hides the controls when printing.
+  const html = fs.readFileSync(path.join(__dirname, '../../app.html'), 'utf8');
+  assert.match(html, /id="st-print"/);
+  assert.match(html, /@media print \{[\s\S]*\.bar, \.fresh, \.btn, \.btns/);
+  assert.match(html, /addEventListener\('beforeprint'/);
+  assert.match(html, /addEventListener\('afterprint'/);
 });

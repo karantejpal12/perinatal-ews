@@ -178,6 +178,39 @@ details.more[open] summary { margin-bottom: 10px; }
 .empty { padding: 14px; font-size: 14px; color: var(--ink-2); }
 [hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+/* Printing (the States tab's "Print or save as PDF"): light colours whatever the screen mode, no top bar or
+   buttons, tables at full width instead of scrolling, sections opened (see beforeprint), and a heading that
+   says which state, which data and where the page came from. */
+.print-head { display: none; }
+@media print {
+  :root { --bg: #fff; --surface: #fff; --surface-2: #eef1f5; --nodata: #b9bcc2; --ink: #14181f; --ink-2: #4a5160; --ink-3: #6b7280;
+    --rule: #c9ced8; --accent: #2a78d6; --accent-soft: #e3eefb; --grid: #e6e9ef;
+    --alert: #c23434; --alert-bg: #fbeaea; --watch: #8f6200; --watch-bg: #fdf3dc;
+    --stable: #2f7d32; --stable-bg: #e7f3e8; --na: #6b7280; --na-bg: #eef0f3; color-scheme: light; }
+  @page { margin: 14mm 12mm; }
+  body { background: #fff; font-size: 10.5pt; line-height: 1.4; }
+  .bar, .fresh, .btn, .btns, .sugg { display: none !important; }
+  main { max-width: none; padding: 0; }
+  .print-head { display: block; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--ink-3); }
+  .print-head h1 { font-size: 16pt; margin: 0 0 4px; }
+  .print-head p { margin: 0; font-size: 9pt; color: var(--ink-2); }
+  .print-head + div, .print-head + div + .filters { display: none; }
+  .block { border: 0; border-radius: 0; padding: 0; break-inside: auto; }
+  .block + .block { border-top: 1px solid var(--rule); padding-top: 12px; }
+  .table-wrap { overflow: visible; border: 0; border-radius: 0; }
+  table { font-size: 9.5pt; }
+  th { padding: 5px 6px; white-space: normal; text-transform: none; letter-spacing: 0; font-size: 8.5pt; } td { padding: 4px 6px; }
+  th.num { white-space: normal; }
+  .pill { padding: 1px 6px 1px 4px; font-size: 8.5pt; }
+  thead { display: table-header-group; }
+  tr, .flag-note, .st-stats > div, .summary { break-inside: avoid; }
+  h1, h2, h3, summary { break-after: avoid; }
+  .row:hover td { background: none; }
+  details summary { list-style: none; color: var(--ink); cursor: auto; }
+  details summary::-webkit-details-marker { display: none; }
+  select { appearance: none; -webkit-appearance: none; border: 0; padding: 0; background: none; font-weight: 600; color: var(--ink); }
+  .pill, .period, .flag-note, .need, .summary { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
 </style>
 </head>
 <body>
@@ -269,12 +302,14 @@ details.more[open] summary { margin-bottom: 10px; }
 
   <!-- STATES -->
   <section id="view-states" class="stack" role="tabpanel" aria-labelledby="tab-states" hidden>
+    <div class="print-head" id="st-print-head"></div>
     <div>
       <h1>State view</h1>
       <p>Choose a state. The top section shows this year so far (updated monthly); below it are the detailed 2024 county results.</p>
     </div>
     <div class="filters">
       <label for="st-pick">State<select id="st-pick"></select></label>
+      <button class="btn" id="st-print" type="button">Print or save as PDF</button>
     </div>
     <div hidden><div class="filters" id="st-county-controls">
       <label for="st-sort">Sort counties by<select id="st-sort">
@@ -1098,6 +1133,23 @@ details.more[open] summary { margin-bottom: 10px; }
     body.append(block);
     drawRace(st, raceBox);
   }
+
+  // Printing the States tab: a heading naming the state and its data, every section opened, and a document
+  // title that names a saved PDF; all put back after printing. Other tabs print without these.
+  let printUndo = null;
+  window.addEventListener('beforeprint', () => {
+    const view = $('#view-states'), st = $('#st-pick').value;
+    if (printUndo || !D || view.hidden || !st) return;
+    const P = window.EWS.printHeading(D, LATEST, st, { url: location.href, date: new Date().toISOString().slice(0, 10) });
+    const head = $('#st-print-head'); head.textContent = '';
+    head.append(el('h1', { text: P.heading }), ...P.lines.map(t => el('p', { text: t })));
+    const closed = [...view.querySelectorAll('details:not([open])')];
+    closed.forEach(d => { d.open = true; });
+    const title = document.title; document.title = P.title;
+    printUndo = () => { closed.forEach(d => { d.open = false; }); document.title = title; head.textContent = ''; printUndo = null; };
+  });
+  window.addEventListener('afterprint', () => { if (printUndo) printUndo(); });
+  $('#st-print').addEventListener('click', () => window.print());
 
   let LATEST = null;
   const latestReady = fetch('results/latest/latest.json').then(r => r.ok ? r.json() : null).catch(() => null).then(L => {
