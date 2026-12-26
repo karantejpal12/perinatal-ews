@@ -49,6 +49,10 @@ from .schema import TOTAL_SUBGROUP
 
 KEY = ["geo_id", "geo_name", "state", "indicator", "year"]
 
+# Bands of the chance that the full year is flagged, for the backtest's calibration table: a band
+# covers chances above its lower edge up to and including its upper edge (the first band includes 0).
+CHANCE_BANDS = [0.0, 0.05, 0.2, 0.5, 0.8, 1.0]
+
 
 def _logit(n, d):
     n = np.asarray(n, float)
@@ -443,6 +447,39 @@ def outlook(ytd: pd.DataFrame, full: pd.DataFrame, config: dict, year: int, back
     return simulate(ytd, full, step, variances, config, year, n_draws, seed)
 
 
+def calibration_by_band(y, p_flag, bands=CHANCE_BANDS) -> list[dict]:
+    """How often the full year was actually flagged, by band of the outlook's chance of a flag.
+
+    Parameters
+    ----------
+    y:
+        1 where the full year was flagged (alert or watch), else 0.
+    p_flag:
+        The outlook's chance of a flag for the same rows.
+    bands:
+        Band edges from 0 to 1; a band covers chances above its lower edge up to and including its
+        upper edge, and the first band also includes 0.
+
+    Returns
+    -------
+    list of dict
+        One entry per band with at least one row, in order: ``from`` and ``to`` (the band's edges),
+        ``n`` (rows), ``flags`` (rows whose full year was flagged), ``mean_chance`` (average
+        ``p_flag``) and ``observed`` (``flags`` / ``n``).
+    """
+    y = np.asarray(y, dtype=float)
+    p = np.asarray(p_flag, dtype=float)
+    out = []
+    for i, (lo, hi) in enumerate(zip(bands[:-1], bands[1:])):
+        inside = np.isfinite(p) & (p <= hi) & ((p > lo) if i else (p >= lo))
+        n = int(inside.sum())
+        if n:
+            out.append({"from": float(lo), "to": float(hi), "n": n, "flags": int(y[inside].sum()),
+                        "mean_chance": round(float(p[inside].mean()), 3),
+                        "observed": round(float(y[inside].mean()), 3)})
+    return out
+
+
 def backtest(ytd: pd.DataFrame, full: pd.DataFrame, config: dict, years: list[int], history: int = 5,
              n_draws: int = 200, seed: int = 0, forward_only: bool = False) -> tuple[pd.DataFrame, dict]:
     """Outlook for each past year using only January to m, scored against the actual full year.
@@ -484,7 +521,8 @@ def backtest(ytd: pd.DataFrame, full: pd.DataFrame, config: dict, years: list[in
         ``brier`` when no year or every year was flagged); ``outlook_at_50pct`` and
         ``year_so_far_flag`` (``sensitivity`` and ``precision`` of flagging when ``p_flag``
         is at least 0.5, and of the year-so-far flag); ``brier_year_so_far_flag``;
-        ``variances`` (which years the error variances came from); and, when both outcomes
+        ``variances`` (which years the error variances came from); ``calibration`` (how often
+        the full year was flagged, by band of ``p_flag``: see `calibration_by_band`); and, when both outcomes
         occur, ``year_so_far_z_score`` (``n``, ``auroc`` and ``auprc`` of ranking by
         ``ytd_z``).
 
@@ -544,6 +582,7 @@ def backtest(ytd: pd.DataFrame, full: pd.DataFrame, config: dict, years: list[in
         "year_so_far_flag": {k: round(v, 3) for k, v in acc(ytd_flag).items()},
         "brier_year_so_far_flag": round(float(((ytd_flag - y) ** 2).mean()), 4),
         "variances": "earlier years only" if forward_only else "other backtest years (leave one year out)",
+        "calibration": calibration_by_band(y, bt["p_flag"]),
     }
     z = bt["ytd_z"].to_numpy(dtype=float)
     ok = np.isfinite(z)

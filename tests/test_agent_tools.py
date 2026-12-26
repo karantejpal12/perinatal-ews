@@ -134,3 +134,19 @@ def test_count_indicators_per_1000_population(res):
     assert got["Preterm birth"] == T.get_state(res, st)["indicators"]["Preterm birth"]
     assert T.explain_state_flag(r, st, "preterm_birth") == T.explain_state_flag(res, st, "preterm_birth")
     assert "rate_unit" not in got["Preterm birth"]
+
+
+def test_outlook_shows_the_backtest_band_for_its_chance(res):
+    """With a calibration table, each outlook carries how often a similar chance was flagged in the
+    backtest (the explorer's outlookBand); without one (files written before it was added), nothing."""
+    r = {**res, "outlook_backtest": {**res["outlook_backtest"], "calibration": [
+        {"from": 0.0, "to": 0.05, "n": 800, "flags": 4, "mean_chance": 0.005, "observed": 0.005},
+        {"from": 0.5, "to": 0.8, "n": 30, "flags": 21, "mean_chance": 0.65, "observed": 0.7}]}}
+    o = T._outlook(r, "preterm_birth", {"proj": 0.1, "lo": 0.09, "hi": 0.11, "p_flag": 0.0, "p_alert": 0.0})
+    assert o["backtest_at_similar_chance"] == {"chance_band": [0.0, 0.05], "state_indicator_years": 800,
+                                               "flagged_in_full_year": 4, "share_flagged": 0.005}
+    assert T._outlook(r, "preterm_birth", {"p_flag": 0.8})["backtest_at_similar_chance"]["chance_band"] == [0.5, 0.8]
+    assert "backtest_at_similar_chance" not in T._outlook(r, "preterm_birth", {"p_flag": 0.3})    # empty band
+    assert "backtest_at_similar_chance" not in T._outlook(r, "preterm_birth", {"p_flag": 0.5})    # 0.5 is in 20-50%
+    no_cal = {**res, "outlook_backtest": {k: v for k, v in res["outlook_backtest"].items() if k != "calibration"}}
+    assert "backtest_at_similar_chance" not in T._outlook(no_cal, "preterm_birth", {"p_flag": 0.0})

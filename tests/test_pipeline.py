@@ -616,6 +616,8 @@ def test_full_year_outlook_and_backtest(cfg):
     assert ol[ol["geo_id"] != "GA"]["p_flag"].mean() < 0.1
     bt, summary = backtest(ytd, full, cfg, [2024, 2025], n_draws=30)
     assert 0.5 <= summary["interval80_coverage"] <= 1.0 and summary["state_indicators"] == len(bt)
+    cal = summary["calibration"]                                 # every scored row falls in exactly one band
+    assert sum(b["n"] for b in cal) == len(bt) and sum(b["flags"] for b in cal) == summary["full_year_flags"]
     from perinatal_ews.detect import detect
     s = score_archived(ol.assign(year=2025), detect(full, cfg, target_year=2025))
     assert s["state_indicators"] > 0

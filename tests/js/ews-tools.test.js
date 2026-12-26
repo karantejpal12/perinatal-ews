@@ -541,3 +541,23 @@ test('printed state summary: the heading names the state, both data sources and 
   assert.match(html, /addEventListener\('beforeprint'/);
   assert.match(html, /addEventListener\('afterprint'/);
 });
+
+test('outlook band: how often a similar chance was flagged in the backtest, shown under each chance', () => {
+  const bt = { years: [2021, 2022, 2023, 2024, 2025], calibration: [
+    { from: 0, to: 0.05, n: 800, flags: 4, mean_chance: 0.005, observed: 0.005 },
+    { from: 0.5, to: 0.8, n: 30, flags: 21, mean_chance: 0.65, observed: 0.7 }] };
+  assert.equal(EWS.outlookBand(bt, 0).short, 'backtest: 4 of 800 flagged');
+  assert.equal(EWS.outlookBand(bt, 0.05).range, '0–5%');
+  assert.equal(EWS.outlookBand(bt, 0.8).text,
+    'In the backtest (2021–2025), 21 of 30 state-indicator-years given a 50–80% chance were flagged in the full year (70%).');
+  assert.equal(EWS.outlookBand(bt, 0.5), null);                 // 0.5 belongs to 20–50%, which had no rows
+  assert.equal(EWS.outlookBand(bt, null), null);
+  assert.equal(EWS.outlookBand({ years: [2024] }, 0.1), null);  // backtests written before the table was added
+  assert.equal(EWS.outlookBand(null, 0.1), null);
+  // The published backtest, when it has the table, covers every published chance.
+  if (L.outlook_backtest && L.outlook_backtest.calibration)
+    for (const s of Object.values(L.states_data)) for (const e of Object.values(s.ind))
+      if (e.outlook) assert.ok(EWS.outlookBand(L.outlook_backtest, e.outlook.p_flag));
+  const html = fs.readFileSync(path.join(__dirname, '../../app.html'), 'utf8');
+  assert.match(html, /window\.EWS\.outlookBand\(LATEST\.outlook_backtest, o\.p_flag\)/);
+});

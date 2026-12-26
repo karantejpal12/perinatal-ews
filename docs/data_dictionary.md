@@ -535,7 +535,7 @@ The current year so far by mother's race, for each state and indicator: January 
 
 ## `outlook.csv`
 
-Full-year outlook: where each state is likely to finish the current year, from January to *m* and the state's usual pattern over the rest of the year, simulated and passed through the standard detection method. One row per state and indicator (state totals). How well it has done is in `outlook_backtest.json` and [validation](validation.md#full-year-outlook). When January to *m* is the whole year, nothing is projected: the projected rate and its range equal the actual rate, and `p_flag` and `p_alert` are 0 or 1.
+Full-year outlook: where each state is likely to finish the current year, from January to *m* and the state's usual pattern over the rest of the year, simulated and passed through the standard detection method. One row per state and indicator (state totals). How well it has done is in `outlook_backtest.json` and [validation](validation.md#full-year-outlook); that file's `calibration` list gives, for each band of `p_flag` (above `from`, up to and including `to`; the first band includes 0), the backtest's state-indicator-years (`n`), how many were flagged in the full year (`flags`), their average chance (`mean_chance`) and the share flagged (`observed`). When January to *m* is the whole year, nothing is projected: the projected rate and its range equal the actual rate, and `p_flag` and `p_alert` are 0 or 1.
 
 | Column | Units | Meaning |
 |---|---|---|

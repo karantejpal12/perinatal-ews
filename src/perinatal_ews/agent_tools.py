@@ -17,6 +17,7 @@ explorer shows them.
 from __future__ import annotations
 
 import json
+import math
 import urllib.request
 from pathlib import Path
 
@@ -129,10 +130,26 @@ def _rates(results: dict, key: str, e: dict) -> dict:
     return out
 
 
+def _backtest_band(results: dict, p) -> dict | None:
+    """The backtest's calibration band containing chance `p` (as the explorer's outlookBand), or None."""
+    cal = (results.get("outlook_backtest") or {}).get("calibration") or []
+    if p is None or not math.isfinite(p):
+        return None
+    for b in cal:
+        if p <= b["to"] and (p >= 0 if b["from"] <= 0 else p > b["from"]):
+            return {"chance_band": [b["from"], b["to"]], "state_indicator_years": b["n"],
+                    "flagged_in_full_year": b["flags"], "share_flagged": b["observed"]}
+    return None
+
+
 def _outlook(results: dict, key: str, o: dict) -> dict:
     sfx, f, _ = _scale(results, key)
-    return {f"projected_rate_{sfx}": f(o.get("proj")), f"range80_{sfx}": [f(o.get("lo")), f(o.get("hi"))],
-            "chance_flagged": o.get("p_flag"), "chance_alert": o.get("p_alert")}
+    out = {f"projected_rate_{sfx}": f(o.get("proj")), f"range80_{sfx}": [f(o.get("lo")), f(o.get("hi"))],
+           "chance_flagged": o.get("p_flag"), "chance_alert": o.get("p_alert")}
+    band = _backtest_band(results, o.get("p_flag"))
+    if band:
+        out["backtest_at_similar_chance"] = band
+    return out
 
 
 def _source(results: dict) -> dict:

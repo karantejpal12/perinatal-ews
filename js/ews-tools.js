@@ -539,6 +539,21 @@
     return s ? '?' + s : '';
   }
 
+  // How the full-year outlook did in its backtest for chances like `p`: the band of
+  // latest.json's outlook_backtest.calibration that contains p (bands cover chances above
+  // `from` up to and including `to`; a band starting at 0 includes 0, as in
+  // perinatal_ews.outlook.calibration_by_band). Null when the backtest has no calibration
+  // table (files written before it was added) or no backtest row fell in that band.
+  function outlookBand(bt, p) {
+    const cal = bt && Array.isArray(bt.calibration) ? bt.calibration : null;
+    if (!cal || p == null || !Number.isFinite(p)) return null;
+    const b = cal.find(c => p <= c.to && (c.from <= 0 ? p >= 0 : p > c.from));
+    if (!b) return null;
+    const range = `${Math.round(100 * b.from)}–${Math.round(100 * b.to)}%`;
+    return { ...b, range, short: `backtest: ${b.flags} of ${b.n} flagged`,
+      text: `In the backtest (${bt.years[0]}–${bt.years[bt.years.length - 1]}), ${b.flags} of ${b.n} state-indicator-years given a ${range} chance were flagged in the full year (${Math.round(100 * b.observed)}%).` };
+  }
+
   // Printed state summary. The States tab prints with this heading above it:
   // the state, what each part of the page covers (year so far, provisional;
   // county detail, final) and, when `opts.url` is given, where and when it was
@@ -553,6 +568,6 @@
     return { heading: `State summary: ${name}`, lines, title: `perinatal-ews ${st} state summary ${stamp}` };
   }
 
-  const api = { printHeading, VIEW_KEYS, readView, viewSearch, MAP_COLOURS, MAP_PATTERNS, mapPatternCss, mapRamp, typeColour, mapLegend, nextMapArea, firstMapArea, toCsv, COUNTY_CSV, countyCsv, STATE_CSV, stateLatestCsv, STATE_NAMES, COUNTIES_IN_STATE, CAVEATS, indicatorSet, lowerLabel, rateInterval, poissonInterval, indicatorInterval, isCountIndicator, formatRate, formatRange, denominatorWord, TOOLS, countyBrief, stateBrief, stateSummary, listCounties, nationalSummary, checkNumbers, findCounty, METHOD };
+  const api = { outlookBand, printHeading, VIEW_KEYS, readView, viewSearch, MAP_COLOURS, MAP_PATTERNS, mapPatternCss, mapRamp, typeColour, mapLegend, nextMapArea, firstMapArea, toCsv, COUNTY_CSV, countyCsv, STATE_CSV, stateLatestCsv, STATE_NAMES, COUNTIES_IN_STATE, CAVEATS, indicatorSet, lowerLabel, rateInterval, poissonInterval, indicatorInterval, isCountIndicator, formatRate, formatRange, denominatorWord, TOOLS, countyBrief, stateBrief, stateSummary, listCounties, nationalSummary, checkNumbers, findCounty, METHOD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.EWS = api;
 })(typeof window !== 'undefined' ? window : globalThis);

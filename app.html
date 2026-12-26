@@ -41,6 +41,7 @@ h1 { font-size: clamp(24px, 4vw, 32px); line-height: 1.15; margin: 0 0 6px; text
 h2 { font-size: 19px; margin: 0 0 10px; text-wrap: balance; }
 p { margin: 0 0 10px; color: var(--ink-2); max-width: 72ch; }
 .note { font-size: 13px; color: var(--ink-3); }
+.bt-band { font-size: 11px; color: var(--ink-3); white-space: nowrap; }
 .stack { display: flex; flex-direction: column; gap: 28px; }
 .search { position: relative; max-width: 560px; }
 .search input { width: 100%; font: inherit; font-size: 16px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); color: var(--ink); }
@@ -1051,13 +1052,20 @@ details.more[open] summary { margin-bottom: 10px; }
     const L = LATEST && LATEST.states_data[st]; if (!L) return;
     const y = LATEST.ytd_year, fy = LATEST.full_year_provisional;
     const tb = el('tbody');
+    // The chance of a flag, with how often the full year was flagged in the backtest when the chance was similar.
+    const chanceCell = o => {
+      if (!o) return el('td', { class: 'num', text: '–' });
+      const b = window.EWS.outlookBand(LATEST.outlook_backtest, o.p_flag);
+      return el('td', { class: 'num', title: b ? b.text : '' }, pct(o.p_flag, 0),
+        ...(b ? [el('div', { class: 'bt-band', text: b.short })] : []));
+    };
     for (const [k, label] of Object.entries(D.indicators)) {
       const e = L.ind[k]; if (!e) continue;
       const o = e.outlook;
       tb.append(el('tr', {}, el('td', { text: label }), el('td', {}, pill(e.level)),
         el('td', { class: 'num', text: latestRate(k, e.rate) }), el('td', { class: 'num', text: latestRate(k, e.expected) }),
         el('td', { class: 'num', text: o ? `${latestRate(k, o.proj)} (${latestRange(k, o.lo, o.hi)})` : '–' }),
-        el('td', { class: 'num', text: o ? pct(o.p_flag, 0) : '–' }),
+        chanceCell(o),
         el('td', {}, e.full_year_level ? pill(e.full_year_level) : '–')));
     }
     const bt = LATEST.outlook_backtest;
@@ -1072,7 +1080,7 @@ details.more[open] summary { margin-bottom: 10px; }
         onclick: () => downloadCsv(`perinatal-ews-${st}-${y}-through-${String(LATEST.ytd_through_month).padStart(2, '0')}-provisional.csv`, window.EWS.stateLatestCsv(D, LATEST, st)) })),
       ...caveatNotes(Object.keys(L.ind)),
       howCalculatedState(),
-      el('p', { class: 'note', style: 'margin:0', text: bt ? `How reliable the outlook is: tested on ${bt.years[0]}–${bt.years[bt.years.length - 1]} using only January–${LATEST.ytd_label.split('–')[1] ? LATEST.ytd_label.split('–')[1].split(' ')[0] : ''} of each year, it ranked the states whose full year was later flagged well (AUROC ${bt.outlook.auroc.toFixed(2)}), and the 80% ranges contained the actual full-year rate ${Math.round(100 * bt.interval80_coverage)}% of the time. Each month's outlook is saved and will be scored when the year is complete. The outlook can differ from the status so far: with more months of births, a difference of the same size becomes statistically clearer, and the rest of the year does not always follow the first months.` : '' }));
+      el('p', { class: 'note', style: 'margin:0', text: bt ? `How reliable the outlook is: tested on ${bt.years[0]}–${bt.years[bt.years.length - 1]} using only January–${LATEST.ytd_label.split('–')[1] ? LATEST.ytd_label.split('–')[1].split(' ')[0] : ''} of each year, it ranked the states whose full year was later flagged well (AUROC ${bt.outlook.auroc.toFixed(2)}), and the 80% ranges contained the actual full-year rate ${Math.round(100 * bt.interval80_coverage)}% of the time.${bt.calibration ? ' Under each chance, "backtest: x of n flagged" shows how many state-indicator-years given a chance in the same band were flagged when their full year was complete (bands 0–5%, 5–20%, 20–50%, 50–80% and 80–100%).' : ''} Each month's outlook is saved and will be scored when the year is complete. The outlook can differ from the status so far: with more months of births, a difference of the same size becomes statistically clearer, and the rest of the year does not always follow the first months.` : '' }));
     const races = L.race || {};
     if (Object.keys(races).length) {
       const det = el('details', { class: 'more' }, el('summary', { text: `By mother's race (${y} so far, provisional, vs the same months of ${y - 3}–${y - 1})` }), ...raceTableNow(races));

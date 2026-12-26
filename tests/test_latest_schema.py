@@ -75,8 +75,12 @@ def test_file_written_by_the_monthly_update_matches_schema(tmp_path):
     e = next(iter(next(iter(p["states_data"].values()))["ind"].values()))
     e["outlook"] = {"proj": 0.1, "lo": 0.09, "hi": 0.11, "p_flag": 0.2, "p_alert": 0.05}
     p["outlook_backtest"] = {"years": [2024, 2025], "state_indicators": 204, "full_year_flags": 10,
-                             "interval80_coverage": 0.8, "months_known": 8, "outlook": {"auroc": 0.9}}
+                             "interval80_coverage": 0.8, "months_known": 8, "outlook": {"auroc": 0.9},
+                             "calibration": [{"from": 0.0, "to": 0.05, "n": 150, "flags": 1, "mean_chance": 0.004,
+                                              "observed": 0.007}]}
     assert _errors(p) == []
+    p["outlook_backtest"]["calibration"][0]["observed"] = 1.5
+    assert _errors(p) != []
 
 
 def _teen_feed(prov, base, seed=5):

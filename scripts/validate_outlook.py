@@ -28,9 +28,9 @@ from sklearn.metrics import roc_auc_score
 
 from perinatal_ews.config import load_config
 from perinatal_ews.latest import build_tidy, choose_months, run_latest
-from perinatal_ews.outlook import backtest
+from perinatal_ews.outlook import CHANCE_BANDS, backtest
 
-CAL_BINS = [-0.01, 0.05, 0.2, 0.5, 0.8, 1.0]
+CAL_BINS = [-0.01, *CHANCE_BANDS[1:]]       # the monthly backtest's bands (0 falls in the first)
 
 
 def breakdown(rows: pd.DataFrame, n_boot: int = 1000, seed: int = 1) -> dict:

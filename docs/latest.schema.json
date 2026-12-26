@@ -133,7 +133,23 @@
         "brier_year_so_far_flag": {"type": ["number", "null"]},
         "outlook": {"type": "object", "additionalProperties": {"type": ["number", "null"]}},
         "outlook_at_50pct": {"type": "object", "additionalProperties": {"type": ["number", "null"]}},
-        "year_so_far_flag": {"type": "object", "additionalProperties": {"type": ["number", "null"]}}
+        "year_so_far_flag": {"type": "object", "additionalProperties": {"type": ["number", "null"]}},
+        "calibration": {
+          "type": "array",
+          "description": "How often the full year was flagged, by band of the chance of a flag (chances above 'from' up to and including 'to'; the first band includes 0). Bands with no rows are left out.",
+          "items": {
+            "type": "object",
+            "required": ["from", "to", "n", "flags", "observed"],
+            "properties": {
+              "from": {"$ref": "#/$defs/proportion"},
+              "to": {"$ref": "#/$defs/proportion"},
+              "n": {"type": "integer", "minimum": 1},
+              "flags": {"type": "integer", "minimum": 0},
+              "mean_chance": {"$ref": "#/$defs/proportion"},
+              "observed": {"$ref": "#/$defs/proportion"}
+            }
+          }
+        }
       }
     }
   }

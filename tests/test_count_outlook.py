@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from perinatal_ews import config as cfgmod
-from perinatal_ews.outlook import backtest, outlook, remaining_table, seasonal_step
+from perinatal_ews.outlook import backtest, calibration_by_band, outlook, remaining_table, seasonal_step
 
 IND = "visits_per_person"
 STATES = [f"S{i:02d}" for i in range(30)]
@@ -98,3 +98,15 @@ def test_backtest_intervals_cover_the_actual_full_year(cfg):
     # projection error is small relative to the rate: within 5% for nearly every state-year
     rel = (bt["projected_rate"] - bt["actual_rate"]).abs() / bt["actual_rate"]
     assert (rel < 0.05).mean() > 0.95
+
+
+def test_calibration_by_band_counts_flags_in_each_chance_band():
+    """Edges: 0 falls in the first band, a chance equal to an upper edge falls in that band, empty
+    bands and missing chances are left out."""
+    p = [0.0, 0.05, 0.06, 0.2, 0.9, 1.0, float("nan")]
+    y = [0, 1, 0, 1, 1, 1, 1]
+    cal = calibration_by_band(y, p)
+    assert [(b["from"], b["to"], b["n"], b["flags"]) for b in cal] == [
+        (0.0, 0.05, 2, 1), (0.05, 0.2, 2, 1), (0.8, 1.0, 2, 2)]
+    assert cal[0]["observed"] == 0.5 and cal[0]["mean_chance"] == 0.025
+    assert calibration_by_band([], []) == []
