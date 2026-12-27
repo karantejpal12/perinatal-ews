@@ -105,8 +105,9 @@ details.calc p { margin: 6px 0 0; }
 .flag-note { font-size: 13px; background: var(--watch-bg); color: var(--ink); border-radius: 6px; padding: 8px 10px; }
 .flag-note.persistent { background: var(--accent-soft); }
 .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
-.filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-3); font-weight: 600; letter-spacing: .02em; }
-select { font: inherit; font-size: 14px; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-3); font-weight: 600; letter-spacing: .02em; max-width: 100%; min-width: 0; }
+/* A select is as wide as its longest option; on a phone, let it shrink to the screen (the picker still shows each option in full). */
+select { max-width: 100%; text-overflow: ellipsis; font: inherit; font-size: 14px; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); color: var(--ink); }
 .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; }
 table { border-collapse: collapse; width: 100%; font-size: 14px; }
 th { text-align: left; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); padding: 10px 12px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
