@@ -184,6 +184,40 @@ def _metrics(y, p) -> dict:
             "precision_top10pct": y[top].mean(), "recall_top10pct": y[top].sum() / max(y.sum(), 1)}
 
 
+# County characteristics for the held-out performance breakdown: feature column -> label.
+# Rurality and race and ethnicity mix are not among the features, so they are not broken down here.
+CHARACTERISTICS = {"medicaid_share": "Medicaid share of births",
+                   "ctx_poverty": "residents below 150% of poverty"}
+THIRDS = ("lowest third", "middle third", "highest third")
+METRIC_COLUMNS = ["n", "positives", "prevalence", "auroc", "auprc", "brier", "precision_top10pct",
+                  "recall_top10pct"]
+
+
+def by_characteristic(ev: pd.DataFrame) -> pd.DataFrame:
+    """Held-out performance in thirds of each county characteristic.
+
+    `ev` has one row per held-out county-indicator-year with `target`, the prediction `p`
+    and the characteristic columns, valued in the year the features describe. Thirds are
+    cut on the held-out rows with a known value; rows with an unknown value are left out,
+    and a characteristic that is missing or has fewer than three distinct values is skipped.
+    """
+    rows = []
+    for col, label in CHARACTERISTICS.items():
+        if col not in ev:
+            continue
+        d = ev.dropna(subset=[col])
+        if d[col].nunique() < 3:
+            continue
+        third = pd.qcut(d[col].rank(method="first"), 3, labels=list(THIRDS))
+        for name in THIRDS:
+            g = d[third == name]
+            rows.append({"characteristic": col, "label": label, "group": name,
+                         "low": float(g[col].min()), "high": float(g[col].max()),
+                         **_metrics(g["target"], g["p"])})
+    cols = ["characteristic", "label", "group", "low", "high"] + METRIC_COLUMNS
+    return pd.DataFrame(rows).reindex(columns=cols)
+
+
 def _calibration(y, p, bins: int = 5) -> pd.DataFrame:
     d = pd.DataFrame({"y": y, "p": p}).dropna()
     d["bin"] = pd.qcut(d["p"], q=min(bins, d["p"].nunique()), duplicates="drop")
@@ -212,6 +246,7 @@ class ForecastResult:
     metrics: pd.DataFrame                     # model vs baselines, averaged over held-out years
     by_size: pd.DataFrame                     # held-out performance by county size (pooled over folds)
     by_indicator: pd.DataFrame
+    by_characteristic: pd.DataFrame           # held-out performance in thirds of county characteristics
     calibration: pd.DataFrame
     importance: pd.DataFrame
     feature_drift: pd.DataFrame               # PSI, training years vs scoring year
@@ -334,6 +369,7 @@ def run_forecast(tidy: pd.DataFrame, config: dict, seed: int = 0, n_folds: int =
         importance = importance.merge(imp_ctx_df, on="feature", how="outer").sort_values(
             "importance", ascending=False, na_position="last")
     importance["label"] = importance["feature"].map(LABELS)
+    by_char = by_characteristic(ev)
 
     # Refit the selected method on every labelled year, then score the latest year.
     score_rows = feats[feats["year"] == last].copy()
@@ -364,6 +400,6 @@ def run_forecast(tidy: pd.DataFrame, config: dict, seed: int = 0, n_folds: int =
 
     return ForecastResult(
         forecast_year=last + 1, scores=scores, metrics=metrics, by_size=by_size, by_indicator=by_ind,
-        calibration=calib, importance=importance, feature_drift=drift.sort_values("psi", ascending=False),
+        by_characteristic=by_char, calibration=calib, importance=importance, feature_drift=drift.sort_values("psi", ascending=False),
         folds=folds, outcome_years=[int(t) + 1 for t in test_years], selected_model=selected,
         context_used=use_ctx, context_gain=context_gain)

@@ -76,6 +76,7 @@ Each run reports:
 
 - **Calibration** by risk quintile (predicted vs observed rate).
 - **Performance by county size and by indicator.**
+- **Performance by county characteristics**: in thirds of the Medicaid share of births and, with county context, of residents below 150% of poverty (`forecast_by_characteristic.csv`, from the next update). Rurality and race and ethnicity mix are not yet broken down: only counties with 100,000+ residents are scored, and the mix is not among the inputs.
 - **Feature drift**: population stability index between the training years and the year being scored. Features with fewer than 20 distinct values are excluded. Where fewer than 10 rows are scored the index cannot be computed and the status is "too few values".
 - **Permutation importance** on held-out years.
 

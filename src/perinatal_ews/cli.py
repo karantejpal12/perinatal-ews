@@ -82,7 +82,7 @@ def _run(tidy: pd.DataFrame, cfg: dict, out: Path, year: int | None, truth: pd.D
         from .forecast import run_forecast
         fc = run_forecast(core, cfg, context=ctx)
         fc.scores.to_csv(out / "forecast_scores.csv", index=False)
-        for name in ("metrics", "folds", "by_size", "by_indicator", "calibration", "importance", "feature_drift"):
+        for name in ("metrics", "folds", "by_size", "by_indicator", "by_characteristic", "calibration", "importance", "feature_drift"):
             getattr(fc, name).to_csv(out / f"forecast_{name}.csv", index=False)
     na = bench = typ = None
     if ctx is not None:

@@ -722,3 +722,35 @@ def test_monthly_update_with_data_through_december_skips_the_backtest(tmp_path):
     ol = pd.read_csv(out / "outlook.csv")
     assert len(ol) == 30 * 4 and (ol["projected_low80"] == ol["projected_high80"]).all()
     assert payload["states_data"]["GA"]["ind"]["late_no_prenatal_care"]["outlook"]["p_flag"] in (0, 1)
+
+
+def test_forecast_reports_performance_by_county_characteristic(cfg):
+    from perinatal_ews import forecast
+    tidy, _ = synthetic.generate(seed=7, onset_years=3, n_injected=30)
+    r = forecast.run_forecast(tidy, cfg)  # the payer subgroups give each county its Medicaid share
+    bc = r.by_characteristic
+    med = bc[bc["characteristic"] == "medicaid_share"]
+    assert list(med["group"]) == list(forecast.THIRDS)
+    # The thirds split the held-out rows with a known share, in order and without overlap.
+    assert med["n"].sum() == r.by_size["n"].sum()
+    assert (med["n"].max() - med["n"].min()) <= 1
+    assert (med["low"] <= med["high"]).all()
+    assert (med["high"].iloc[:-1].to_numpy() <= med["low"].iloc[1:].to_numpy()).all()
+    assert med["positives"].sum() == r.by_size["positives"].sum()
+    # Without context there is no poverty breakdown, and without payer subgroups no Medicaid one.
+    assert "ctx_poverty" not in set(bc["characteristic"])
+    r_all = forecast.run_forecast(tidy[tidy["subgroup"] == "All"], cfg)
+    assert r_all.by_characteristic.empty
+    assert list(r_all.by_characteristic.columns) == list(bc.columns)
+
+
+def test_by_characteristic_skips_unknown_values_and_one_class_groups():
+    from perinatal_ews import forecast
+    ev = pd.DataFrame({"target": [0, 0, 0, 1, 0, 1, 0, 1, 1, 0],
+                       "p": np.linspace(0.1, 0.9, 10),
+                       "medicaid_share": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, np.nan]})
+    bc = forecast.by_characteristic(ev)
+    assert bc["n"].tolist() == [3, 3, 3]
+    low = bc.iloc[0]
+    assert low["positives"] == 0 and np.isnan(low["auroc"])  # one class only: no ranking metrics
+    assert bc.iloc[2]["low"] == 0.7 and bc.iloc[2]["high"] == 0.9

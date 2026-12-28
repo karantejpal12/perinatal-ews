@@ -40,7 +40,10 @@ def documented() -> dict[str, list[str]]:
 
 
 DOCS = documented()
-FORECAST_TABLES = ("metrics", "folds", "by_size", "by_indicator", "calibration", "importance", "feature_drift")
+FORECAST_TABLES = ("metrics", "folds", "by_size", "by_indicator", "by_characteristic", "calibration", "importance",
+                   "feature_drift")
+# Written by `run` since the code was added, so not yet in the published folder until the next update.
+NEW_FILES = ("forecast_by_characteristic.csv",)
 CONTEXT_FILES = ("context_benchmark.csv", "context_benchmark_quality.csv", "county_typology.csv",
                  "typology_summary.csv", "typology_profiles.csv", "typology_quality.json", "need_access.csv")
 
@@ -75,6 +78,8 @@ def test_columns_match_published_file(name):
     path = _published_path(name)
     if name in UNKNOWN_FILES and not path.exists():
         pytest.skip(f"{name} is written only when the input has unknown counts")
+    if name in NEW_FILES and not path.exists():
+        pytest.skip(f"{name} is published with the next update")
     assert path.exists(), f"{name} is documented but not in {path.parent.relative_to(ROOT)}"
     if name.endswith(".json"):
         header = list(json.loads(path.read_text()))

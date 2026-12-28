@@ -234,6 +234,26 @@ Held-out performance of the selected method by county size, pooling both held-ou
 | `precision_top10pct` | proportion | Within the size class. |
 | `recall_top10pct` | proportion | Within the size class. |
 
+## `forecast_by_characteristic.csv`
+
+Held-out performance of the selected method in thirds of county characteristics, pooling both held-out years. Each characteristic is valued in the year the features describe; thirds are cut on the held-out county-indicator-years with a known value, and rows with an unknown value are left out. The poverty rows appear only when the forecast is run with county context. Rurality and race and ethnicity mix are not among the forecast's inputs and are not broken down. Written from the next update onwards.
+
+| Column | Units | Meaning |
+|---|---|---|
+| `characteristic` | text | `medicaid_share` (Medicaid share of births, from the payer subgroups) or `ctx_poverty` (residents below 150% of poverty, from county context). |
+| `label` | text | Plain-language name of the characteristic. |
+| `group` | text | `lowest third`, `middle third` or `highest third`. |
+| `low` | as characteristic | Lowest value in the group (a proportion for `medicaid_share`, a percentage for `ctx_poverty`). |
+| `high` | as characteristic | Highest value in the group. |
+| `n` | rows | See the shared columns above. |
+| `positives` | rows | See above. |
+| `prevalence` | proportion | See above. |
+| `auroc` | unitless | See above; empty if the group has no flags or only flags. |
+| `auprc` | unitless | See above. |
+| `brier` | unitless | See above. |
+| `precision_top10pct` | proportion | Within the group. |
+| `recall_top10pct` | proportion | Within the group. |
+
 ## `forecast_by_indicator.csv`
 
 Held-out performance of the selected method for each indicator, pooling both held-out years.
