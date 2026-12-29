@@ -5,7 +5,8 @@ Three questions, asked every time the system runs:
 1. Is the input data healthy?  (completeness, suppression, implausible jumps)
 2. Has the data distribution shifted?  (population stability index by indicator)
 3. Is the detector performing evenly?  (false-alert rate over time from a backtest,
-   and, where ground truth exists, sensitivity broken down by county size)
+   and, where ground truth exists, sensitivity broken down by county size and by
+   Medicaid share of births)
 
 Question 3 matters because a detector that only works for large urban counties
 quietly fails the small and rural counties that often need it most.
@@ -204,4 +205,46 @@ def evaluate_against_truth(tidy: pd.DataFrame, config: dict, truth: pd.DataFrame
     clean = clean.assign(size_class=clean["births"].map(size_class))
     fa = clean.groupby("size_class").agg(false_alert_rate_pct=("level", lambda s: 100 * (s == "alert").mean()))
     by_size = by_size.join(fa, on="size_class")
-    return {"summary": summary, "by_size": by_size, "cases": t}
+    by_medicaid = _by_medicaid_third(tidy, year, t, clean)
+    return {"summary": summary, "by_size": by_size, "by_medicaid": by_medicaid, "cases": t}
+
+
+MEDICAID_SUBGROUP = "Medicaid"
+MEDICAID_THIRDS = ("lowest third", "middle third", "highest third")
+
+
+def medicaid_share(tidy: pd.DataFrame, year: int) -> pd.Series:
+    """Each county's Medicaid share of births in `year`: Medicaid-paid births over all births,
+    summed across indicators. Counties without Medicaid rows are left out."""
+    d = tidy[tidy["year"] == year]
+    tot = d[d["subgroup"] == TOTAL_SUBGROUP].groupby("geo_id")["denominator"].sum()
+    med = d[d["subgroup"] == MEDICAID_SUBGROUP].groupby("geo_id")["denominator"].sum()
+    share = (med / tot.reindex(med.index)).dropna()
+    return share[np.isfinite(share)]
+
+
+def _by_medicaid_third(tidy: pd.DataFrame, year: int, cases: pd.DataFrame, clean: pd.DataFrame) -> pd.DataFrame:
+    """Sensitivity and false-alert rate in thirds of counties by Medicaid share of births.
+
+    Thirds are cut across all counties with a known share in the scored year, so each third
+    holds about the same number of counties; injected changes and unchanged county-indicators
+    take their county's third. Empty if the data have no Medicaid subgroup."""
+    cols = ["group", "low", "high", "counties", "injected", "found_as_alert_pct",
+            "found_as_alert_or_watch_pct", "false_alert_rate_pct"]
+    share = medicaid_share(tidy, year)
+    if share.nunique() < 3:
+        return pd.DataFrame(columns=cols)
+    third = pd.qcut(share.rank(method="first"), 3, labels=list(MEDICAID_THIRDS))
+    rows = []
+    for name in MEDICAID_THIRDS:
+        ids = set(third.index[third == name])
+        c = cases[cases["geo_id"].isin(ids)]
+        u = clean[clean["geo_id"].isin(ids)]
+        rows.append({
+            "group": name, "low": float(share[list(ids)].min()), "high": float(share[list(ids)].max()),
+            "counties": len(ids), "injected": len(c),
+            "found_as_alert_pct": 100 * c["detected_alert"].mean() if len(c) else np.nan,
+            "found_as_alert_or_watch_pct": 100 * c["detected_any"].mean() if len(c) else np.nan,
+            "false_alert_rate_pct": 100 * float((u["level"] == "alert").mean()) if len(u) else np.nan,
+        })
+    return pd.DataFrame(rows, columns=cols)

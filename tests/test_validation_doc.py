@@ -119,7 +119,7 @@ def demo():
 def test_synthetic_tables_match_the_demo(demo):
     _, _, ev = demo
     text = section("Detection on synthetic data")
-    summary, by_size = tables(text)
+    summary, by_size, by_medicaid = tables(text)
     s = ev["summary"].iloc[0]
     t = {r[0]: r[1] for r in summary}
     n = int(s["injected_changes"])
@@ -139,6 +139,16 @@ def test_synthetic_tables_match_the_demo(demo):
         assert num(r[1]) == q["injected"]
         assert r[2] == pct(q["found_as_alert_or_watch_pct"]) and r[3] == pct(q["found_as_alert_pct"])
         assert r[4] == pct(q["false_alert_rate_pct"], 2)
+
+    m = ev["by_medicaid"]
+    assert len(by_medicaid) == len(m) == 3
+    for r, q in zip(by_medicaid, m.itertuples()):
+        assert r[0] == q.group.capitalize()
+        assert r[1] == f"{round(100 * q.low)}–{round(100 * q.high)}%"
+        assert num(r[2]) == q.injected
+        assert r[3] == pct(q.found_as_alert_or_watch_pct) and r[4] == pct(q.found_as_alert_pct)
+        assert r[5] == pct(q.false_alert_rate_pct, 2)
+    assert f"thirds of the {int(m['counties'].sum())} counties, {int(m['counties'].iloc[0])} each" in text
 
 
 def test_synthetic_backtest_sentence_matches_the_demo(demo):

@@ -72,6 +72,7 @@ def _run(tidy: pd.DataFrame, cfg: dict, out: Path, year: int | None, truth: pd.D
         ev = evaluate_against_truth(tidy, cfg, truth, year)
         ev["summary"].to_csv(out / "evaluation_summary.csv", index=False)
         ev["by_size"].to_csv(out / "evaluation_by_size.csv", index=False)
+        ev["by_medicaid"].to_csv(out / "evaluation_by_medicaid.csv", index=False)
         ev["cases"].to_csv(out / "evaluation_cases.csv", index=False)
     ctx = None
     if context_path:

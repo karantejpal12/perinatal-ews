@@ -85,6 +85,29 @@ def test_detector_is_calibrated_and_finds_large_changes(cfg, data):
     assert large["found_as_alert_or_watch_pct"] == 100
 
 
+def test_evaluation_by_medicaid_third_adds_up(cfg, data):
+    tidy, truth = data
+    ev = monitor.evaluate_against_truth(tidy, cfg, truth)
+    m = ev["by_medicaid"]
+    assert list(m["group"]) == ["lowest third", "middle third", "highest third"]
+    assert m["counties"].sum() == tidy["geo_id"].nunique()
+    assert m["counties"].max() - m["counties"].min() <= 1
+    assert m["injected"].sum() == len(truth)
+    assert (m["low"] <= m["high"]).all() and (m["high"].iloc[:-1].values <= m["low"].iloc[1:].values).all()
+    s = ev["summary"].iloc[0]
+    found = (m["found_as_alert_or_watch_pct"] * m["injected"] / 100).sum()
+    assert round(found) == round(s["found_as_alert_or_watch_pct"] * s["injected_changes"] / 100)
+    share = monitor.medicaid_share(tidy, int(tidy["year"].max()))
+    assert share.between(0, 1).all()
+
+
+def test_evaluation_by_medicaid_is_empty_without_payer_rows(cfg, data):
+    tidy, truth = data
+    ev = monitor.evaluate_against_truth(tidy[tidy["subgroup"] != "Medicaid"], cfg,
+                                        truth[truth["affected_subgroup"] != "Medicaid"])
+    assert ev["by_medicaid"].empty and "false_alert_rate_pct" in ev["by_medicaid"]
+
+
 def test_no_alerts_without_injected_change(cfg):
     tidy, truth = synthetic.generate(seed=3, n_injected=1)
     # score a year before any injected onset: alerts should be rare

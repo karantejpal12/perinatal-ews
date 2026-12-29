@@ -42,6 +42,16 @@ By county size (births per year):
 | Medium (1,000–5,000) | 7 | 57% | 43% | 0.31% |
 | Small (under 1,000) | 3 | 33% | 0% | 0.76% |
 
+By Medicaid share of births (thirds of the 150 counties, 50 each, by Medicaid-paid births over all births in 2024; `evaluation_by_medicaid.csv` from `perinatal-ews demo`):
+
+| Medicaid share | Range | Injected changes | Found (alert or watch) | Found as alerts | False-alert rate |
+|---|---|---|---|---|---|
+| Lowest third | 15–37% | 6 | 67% | 33% | 0.52% |
+| Middle third | 38–47% | 3 | 33% | 33% | 0.51% |
+| Highest third | 47–72% | 5 | 80% | 60% | 0.00% |
+
+With 3 to 6 injected changes per third these shares are too few to compare; they show that the detector is not systematically failing counties where more births are paid by Medicaid, where change alerts may matter most. The false-alert rate is similar across thirds. Medicaid share is a simulated attribute in the demo; on real data the same breakdown needs known changes, which do not exist.
+
 Scored as if each earlier year were current, before any change was injected, the demo gives alert rates of 0.17% (2021) and 0% (2022), as a calibrated detector should. Weaker sensitivity in small counties is expected: one year of a few hundred births rarely carries enough signal, so small-county results should be read with several years of trend. Results vary by seed; the test suite checks the guarantees (false-alert rate under 1.5%, at least half of injected changes found, every large-county change found).
 
 ### Drops in item completeness
