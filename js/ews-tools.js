@@ -415,15 +415,18 @@
   }
   const STATE_CSV = ['state', 'state_name', 'year', 'through_month', 'data_status', 'retrieved', 'indicator', 'indicator_label', 'level', 'rate', 'expected_rate',
     'relative_risk', 'denominator', 'denominator_counts', 'projected_rate', 'projected_low80', 'projected_high80', 'p_flag', 'p_alert',
-    'full_year', 'full_year_level', 'full_year_rate', 'caveat', 'source'];
-  // One state's year-so-far table (latest.json), one row per indicator.
+    'backtest_band', 'backtest_state_indicator_years', 'backtest_flagged', 'backtest_share_flagged', 'full_year', 'full_year_level', 'full_year_rate', 'caveat', 'source'];
+  // One state's year-so-far table (latest.json), one row per indicator. The backtest
+  // columns describe the band of the outlook backtest containing p_flag (outlookBand),
+  // as shown under each chance on the States tab; empty when there is none.
   function stateLatestCsv(D, L, st) {
     const S = L.states_data[st] || { ind: {} };
     return toCsv(STATE_CSV, Object.keys(D.indicators).filter(k => S.ind[k]).map(k => {
-      const e = S.ind[k], o = e.outlook || {};
+      const e = S.ind[k], o = e.outlook || {}, b = outlookBand(L.outlook_backtest, o.p_flag) || {};
       return { state: st, state_name: STATE_NAMES[st], year: L.ytd_year, through_month: L.ytd_through_month, data_status: 'provisional', retrieved: L.updated,
         indicator: k, indicator_label: indLabel(D, k), level: e.level, rate: e.rate, expected_rate: e.expected, relative_risk: e.rr, denominator: e.births,
         denominator_counts: denominatorWord(L, k), projected_rate: o.proj, projected_low80: o.lo, projected_high80: o.hi, p_flag: o.p_flag, p_alert: o.p_alert,
+        backtest_band: b.range, backtest_state_indicator_years: b.n, backtest_flagged: b.flags, backtest_share_flagged: b.observed,
         full_year: e.full_year_level ? L.full_year_provisional : null, full_year_level: e.full_year_level, full_year_rate: e.full_year_rate,
         caveat: CAVEATS[k], source: L.sources && L.sources.provisional };
     }));

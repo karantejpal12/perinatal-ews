@@ -740,6 +740,10 @@ The [explorer](https://karantejpal12.github.io/perinatal-ews/app.html) offers th
 | `projected_high80` | proportion | Upper end of its 80% range. |
 | `p_flag` | probability | Chance the full year is flagged (alert or watch). |
 | `p_alert` | probability | Chance the full year is at level `alert`. |
+| `backtest_band` | text | Band of chances containing `p_flag` in the outlook's backtest (for example `5–20%`), as shown under each chance on the States tab; empty when the backtest has no row in that band or predates the band table. |
+| `backtest_state_indicator_years` | count | State-indicator-years in the backtest whose chance of a flag fell in that band. |
+| `backtest_flagged` | count | How many of them were flagged (alert or watch) in the full year. |
+| `backtest_share_flagged` | proportion | `backtest_flagged` ÷ `backtest_state_indicator_years`. |
 | `full_year` | year | Latest whole year with provisional data, which the next two columns describe. |
 | `full_year_level` | text | Status of that whole year. |
 | `full_year_rate` | proportion | Rate of that whole year. |

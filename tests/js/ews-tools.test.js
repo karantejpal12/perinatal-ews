@@ -359,6 +359,28 @@ test('state CSV has the published year-so-far figures for every state', () => {
   assert.deepEqual(readCsv(EWS.stateLatestCsv(D, L, 'ZZ')), []);
 });
 
+test('state CSV gives the backtest band of each chance, as the States tab shows it', () => {
+  const T = { ...L, outlook_backtest: { years: [2021, 2025], calibration: [
+    { from: 0, to: 0.05, n: 800, flags: 4, mean_chance: 0.005, observed: 0.005 },
+    { from: 0.05, to: 0.2, n: 90, flags: 9, mean_chance: 0.1, observed: 0.1 },
+    { from: 0.2, to: 0.5, n: 50, flags: 15, mean_chance: 0.33, observed: 0.3 },
+    { from: 0.5, to: 0.8, n: 30, flags: 21, mean_chance: 0.65, observed: 0.7 },
+    { from: 0.8, to: 1, n: 50, flags: 45, mean_chance: 0.92, observed: 0.9 }] } };
+  let withOutlook = 0;
+  for (const st of Object.keys(L.states_data)) for (const r of readCsv(EWS.stateLatestCsv(D, T, st))) {
+    const o = L.states_data[st].ind[r.indicator].outlook, b = o && EWS.outlookBand(T.outlook_backtest, o.p_flag);
+    if (!b) { assert.deepEqual([r.backtest_band, r.backtest_state_indicator_years, r.backtest_flagged, r.backtest_share_flagged], ['', '', '', '']); continue; }
+    withOutlook++;
+    assert.deepEqual([r.backtest_band, r.backtest_state_indicator_years, r.backtest_flagged, r.backtest_share_flagged],
+      [b.range, text(b.n), text(b.flags), text(b.observed)], st);
+    assert.ok(Number(r.p_flag) <= b.to && Number(r.p_flag) >= b.from);
+  }
+  assert.ok(withOutlook > 0);
+  // Without the band table (files written before it), the columns are empty rather than missing.
+  const plain = readCsv(EWS.stateLatestCsv(D, { ...L, outlook_backtest: { years: [2024] } }, Object.keys(L.states_data)[0]));
+  assert.ok(plain.every(r => r.backtest_band === '' && 'backtest_share_flagged' in r));
+});
+
 test('CSV downloads name the population as the denominator of count indicators', () => {
   const T = { ...D, count_indicators: ['preterm_birth'] }, c = D.counties[0];
   const rows = readCsv(EWS.countyCsv(T, [{ c, k: 'preterm_birth' }, { c, k: 'low_birth_weight' }]));
