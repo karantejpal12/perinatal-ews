@@ -261,3 +261,125 @@ def outlook_track_record(results: dict) -> dict:
                f"AUROC {o.get('auroc'):.2f}, Brier score {o.get('brier'):.3f}; 80% ranges contained the actual full-year "
                f"rate {int(100 * b['interval80_coverage'] + 0.5)}% of the time.")       # half up, as in the explorer
     return {"summary": summary, "details": b}
+
+
+# ---- 2024 county results (results/2024/explorer.json), as in the explorer's Ask AI tab -------------------
+#
+# These are ports of the explorer's tools in js/ews-tools.js and return the same output for the same input
+# (tests/test_agent_tools.py runs both on the published file). As there, county rates are fractions of births
+# (0.0587 is 5.87%), except count indicators, which are given per 1,000 population with a ``rate_unit``.
+
+PUBLISHED_COUNTY_URL = "https://raw.githubusercontent.com/karantejpal12/perinatal-ews/main/results/2024/explorer.json"
+LIST_FILTERS = ("flagged", "alert", "subgroup_flag", "high_next_year_risk", "stable_but_high_risk",
+                "need_and_access", "higher_than_similar", "unusual_data", "persistent_burden")
+_COUNTY_STATES = set(STATE_NAMES) | {"PR"}          # as the explorer's list, which includes Puerto Rico
+_STATUS_ORDER = {"alert": 0, "watch": 1, "stable": 2}  # 'insufficient data' sorts after these
+
+
+def load_county_results(source: str | Path | None = None) -> dict:
+    """Load the 2024 county results (explorer.json) from a path or URL; by default the repository copy if
+    present, else the published one."""
+    if source is None:
+        local = Path(__file__).resolve().parents[2] / "results" / "2024" / "explorer.json"
+        source = local if local.exists() else PUBLISHED_COUNTY_URL
+    return load_results(source)
+
+
+def _js_round(x: float) -> float:
+    """Math.round: halves round up, as in the explorer."""
+    return float(math.floor(x + 0.5))
+
+
+def _county_rate(D: dict, k: str, x):
+    """A county rate as the explorer's tools give it: per 1,000 population for count indicators."""
+    return x if x is None or k not in _count_keys(D) else _js_round(x * 1e6) / 1e3
+
+
+def _county_caveats(D: dict, keys) -> dict | None:
+    cav = _caveats()
+    out = {D["indicators"].get(k, k): cav[k] for k in dict.fromkeys(keys) if k in cav}
+    return out or None
+
+
+def search_counties(D: dict, query: str) -> list[dict]:
+    """Counties whose name contains `query` (optionally "name, ST"), at most 15, with their FIPS codes."""
+    s = str(query or "").lower().replace(" county", "").replace(" parish", "").strip()
+    parts = [x.strip() for x in s.split(",")]
+    n = parts[0]
+    st = parts[1] if len(parts) > 1 else ""
+    hits = [c for c in D["counties"] if n in c["name"].lower() and (not st or c["state"].lower() == st)]
+    return [{"fips": c["id"], "county": c["name"], "state": c["state"]} for c in hits[:15]]
+
+
+def _flagged(e) -> bool:
+    return bool(e) and e.get("level") in FLAGGED
+
+
+def _sub_flagged(e) -> bool:
+    return any(sd.get("level") in FLAGGED for sd in ((e or {}).get("subgroups") or {}).values())
+
+
+def list_counties(D: dict, filter: str = "flagged", state: str | None = None, indicator: str | None = None,
+                  limit: int | None = 25) -> dict:
+    """County-indicator results matching `filter` (one of LIST_FILTERS), optionally in one state and for one
+    indicator key; at most `limit` rows (default 25, at most 100), sorted as in the explorer."""
+    lim = min(int(limit or 25), 100)
+    f = filter or "flagged"
+    st = str(state).upper() if state else None
+    if f not in LIST_FILTERS:
+        raise ToolError(f'Unknown filter "{filter}". Use one of: {", ".join(LIST_FILTERS)}.')
+    if indicator and indicator not in D["indicators"]:
+        raise ToolError(f'Unknown indicator "{indicator}". Use one of: {", ".join(D["indicators"])}.')
+    if st and st not in _COUNTY_STATES:
+        raise ToolError(f'Unknown state "{state}". Use a two-letter state code.')
+    rows = []
+    for c in D["counties"]:
+        if st and c["state"] != st:
+            continue
+        for k, e in c["ind"].items():
+            if indicator and k != indicator:
+                continue
+            risk = e.get("risk") or 0
+            ok = {"alert": lambda: e.get("level") == "alert",
+                  "flagged": lambda: _flagged(e),
+                  "subgroup_flag": lambda: _sub_flagged(e),
+                  "high_next_year_risk": lambda: risk >= 0.3,
+                  "stable_but_high_risk": lambda: e.get("level") == "stable" and risk >= 0.25,
+                  "need_and_access": lambda: bool(c.get("need")) and (_flagged(e) or _sub_flagged(e) or risk >= 0.3),
+                  "higher_than_similar": lambda: bool(e.get("similar") and "higher" in e["similar"].get("verdict", "")),
+                  "unusual_data": lambda: bool(c.get("unusual")),
+                  "persistent_burden": lambda: bool(e.get("persistent") and e["persistent"].get("status") == "persistent"),
+                  }[f]()
+            if ok:
+                sim, need, per = e.get("similar"), c.get("need"), e.get("persistent")
+                rows.append({"key": k, "county": c["name"], "state": c["state"], "fips": c["id"],
+                             "indicator": D["indicators"].get(k, k), "status": e.get("level"),
+                             "rate": e.get("rate"), "expected_rate": e.get("expected"),
+                             "observed_vs_expected": e.get("rr"), "next_year_risk": e.get("risk"),
+                             "similar_counties_rate": sim.get("expected") if sim else None,
+                             "need_priority": need.get("priority") if need else None,
+                             "years_in_highest_fifth": per.get("years_worst") if per else None})
+    if f == "persistent_burden":
+        rows.sort(key=lambda r: (-r["years_in_highest_fifth"], -(r["rate"] or 0)))
+    elif "risk" in f:
+        rows.sort(key=lambda r: -(r["next_year_risk"] or 0))
+    else:
+        rows.sort(key=lambda r: (_STATUS_ORDER.get(r["status"], 3), -(r["observed_vs_expected"] or 0)))
+    counts = _count_keys(D)
+    shown = []
+    for r in rows[:lim]:
+        k = r.pop("key")
+        if k in counts:
+            for fld in ("rate", "expected_rate", "similar_counties_rate"):
+                r[fld] = _county_rate(D, k, r[fld])
+            r["rate_unit"] = COUNT_RATE_UNIT
+        shown.append(r)
+    out = {"total_matching": len(rows), "showing": len(shown), "rows": shown}
+    if st and not any(c["state"] == st for c in D["counties"]):
+        out["note"] = (f"No county in {STATE_NAMES.get(st, 'Puerto Rico' if st == 'PR' else st)} is scored: only "
+                       "counties with 100,000+ residents are identified in the public data.")
+    labels = {r["indicator"] for r in shown}
+    cav = _county_caveats(D, [k for k in D["indicators"] if D["indicators"][k] in labels])
+    if cav:
+        out["reporting_caveats"] = cav
+    return out

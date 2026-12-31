@@ -8,7 +8,9 @@ import pytest
 
 from perinatal_ews import agent_tools as T
 
-LATEST = Path(__file__).resolve().parents[1] / "results" / "latest" / "latest.json"
+ROOT = Path(__file__).resolve().parents[1]
+LATEST = ROOT / "results" / "latest" / "latest.json"
+EXPLORER = ROOT / "results" / "2024" / "explorer.json"
 
 
 @pytest.fixture(scope="module")
@@ -70,9 +72,23 @@ def test_mcp_server_lists_and_runs_tools():
 
     server = build_server(str(LATEST))
     names = {t.name for t in asyncio.run(server.list_tools())}
-    assert names == {"data_status", "list_state_flags", "get_state", "explain_state_flag", "outlook_track_record"}
+    assert names == {"data_status", "list_state_flags", "get_state", "explain_state_flag", "outlook_track_record",
+                     "search_counties", "list_counties"}
     out = asyncio.run(server.call_tool("get_state", {"state": "Atlantis"}))
     assert "error" in json.dumps(out, default=str)
+
+
+def test_mcp_server_runs_county_tools():
+    pytest.importorskip("mcp")
+    from perinatal_ews.mcp_server import build_server
+
+    server = build_server(str(LATEST), str(EXPLORER))
+    out = json.dumps(asyncio.run(server.call_tool("search_counties", {"query": "Hampden, MA"})), default=str)
+    assert "25013" in out
+    out = json.dumps(asyncio.run(server.call_tool("list_counties", {"filter": "alert", "state": "GA"})), default=str)
+    assert "total_matching" in out
+    out = json.dumps(asyncio.run(server.call_tool("list_counties", {"filter": "everything"})), default=str)
+    assert "Unknown filter" in out
 
 
 def test_gestational_hypertension_carries_reporting_caveat(res):
@@ -150,3 +166,100 @@ def test_outlook_shows_the_backtest_band_for_its_chance(res):
     assert "backtest_at_similar_chance" not in T._outlook(r, "preterm_birth", {"p_flag": 0.5})    # 0.5 is in 20-50%
     no_cal = {**res, "outlook_backtest": {k: v for k, v in res["outlook_backtest"].items() if k != "calibration"}}
     assert "backtest_at_similar_chance" not in T._outlook(no_cal, "preterm_birth", {"p_flag": 0.0})
+
+
+# ---- 2024 county tools: the same output as the explorer's Ask AI tools (js/ews-tools.js) ----
+
+COUNTY_CASES = {
+    "search_counties": [{"query": "Hampden, MA"}, {"query": "Fulton"}, {"query": "jefferson parish"},
+                        {"query": "orange, ca"}, {"query": "zzz"}],
+    "list_counties": [{"filter": f} for f in T.LIST_FILTERS] + [
+        {"filter": "alert", "state": "GA"}, {"filter": "flagged", "state": "pa", "indicator": "preterm_birth"},
+        {"filter": "flagged", "indicator": "gestational_hypertension", "limit": 100},
+        {"filter": "persistent_burden", "indicator": "low_birth_weight", "limit": 7},
+        {"filter": "flagged", "state": "WY"}, {"filter": "subgroup_flag", "limit": 500}],
+}
+
+
+@pytest.fixture(scope="module")
+def county():
+    return T.load_county_results(EXPLORER)
+
+
+def _js_outputs(source: Path) -> dict:
+    """Run the explorer's tools in Node on the same cases."""
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    script = (f"const EWS = require({json.dumps(str(ROOT / 'js' / 'ews-tools.js'))});"
+              f"const D = JSON.parse(require('fs').readFileSync({json.dumps(str(source))}, 'utf8'));"
+              f"const cases = {json.dumps(COUNTY_CASES)}; const out = {{}};"
+              "for (const [n, list] of Object.entries(cases)) out[n] = list.map(a => EWS.TOOLS.find(t => t.name === n).run(D, a));"
+              "process.stdout.write(JSON.stringify(out));")
+    return json.loads(subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True).stdout)
+
+
+def _py_outputs(D: dict) -> dict:
+    return {"search_counties": [T.search_counties(D, **a) for a in COUNTY_CASES["search_counties"]],
+            "list_counties": [T.list_counties(D, **a) for a in COUNTY_CASES["list_counties"]]}
+
+
+def test_county_tools_match_the_explorer(county):
+    js, py = _js_outputs(EXPLORER), _py_outputs(county)
+    assert py == js
+    assert py["search_counties"][0] == [{"fips": "25013", "county": "Hampden County", "state": "MA"}]
+    assert all(r["state"] == "GA" and r["status"] == "alert" for r in py["list_counties"][len(T.LIST_FILTERS)]["rows"])
+    assert any(o["total_matching"] for o in py["list_counties"])
+
+
+def test_county_list_with_a_count_indicator_matches_the_explorer(county, tmp_path):
+    """A synthetic count indicator (per 1,000 population) in one county: rates scaled as in the explorer."""
+    D = copy.deepcopy(county)
+    D["count_indicators"] = ["teen_birth_rate"]
+    D["indicators"]["teen_birth_rate"] = "Teen birth rate"
+    c = D["counties"][0]
+    c["ind"]["teen_birth_rate"] = {"level": "alert", "rate": 0.0152345, "expected": 0.0121, "rr": 1.259,
+                                   "similar": {"expected": 0.0131, "verdict": "higher than similar counties"}}
+    f = tmp_path / "explorer.json"
+    f.write_text(json.dumps(D))
+    assert _py_outputs(D) == _js_outputs(f)
+    row = next(r for r in T.list_counties(D, "alert", indicator="teen_birth_rate")["rows"])
+    assert row["rate"] == 15.235 and row["expected_rate"] == 12.1 and row["similar_counties_rate"] == 13.1
+    assert row["rate_unit"] == T.COUNT_RATE_UNIT
+
+
+def test_county_list_sorts_insufficient_data_last(county, tmp_path):
+    """An unusual county with one indicator lacking data: listed after the scored rows, in both tools (the
+    explorer's sort compared it by ratio alone before)."""
+    D = copy.deepcopy(county)
+    c = next(c for c in D["counties"] if c["state"] == "CA")
+    c["unusual"] = True
+    c["ind"]["preterm_birth"] = {**c["ind"]["preterm_birth"], "level": "insufficient data", "rr": 2.5}
+    f = tmp_path / "explorer.json"
+    f.write_text(json.dumps(D))
+    script = (f"const EWS = require({json.dumps(str(ROOT / 'js' / 'ews-tools.js'))});"
+              f"const D = JSON.parse(require('fs').readFileSync({json.dumps(str(f))}, 'utf8'));"
+              "process.stdout.write(JSON.stringify(EWS.TOOLS.find(t => t.name === 'list_counties')"
+              ".run(D, {filter: 'unusual_data', state: 'CA', limit: 100})));")
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    js = json.loads(subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True).stdout)
+    py = T.list_counties(D, "unusual_data", state="CA", limit=100)
+    assert py == js
+    assert py["rows"][-1]["status"] == "insufficient data" and py["rows"][-1]["fips"] == c["id"]
+    assert len(py["rows"]) > 1
+
+
+def test_county_list_errors_and_caveats(county):
+    for bad in ({"filter": "everything"}, {"filter": "alert", "indicator": "infant_mortality"},
+                {"filter": "alert", "state": "XX"}):
+        with pytest.raises(T.ToolError):
+            T.list_counties(county, **bad)
+    gh = T.list_counties(county, "flagged", indicator="gestational_hypertension")
+    if gh["showing"]:
+        assert gh["reporting_caveats"] == {"Gestational hypertension": T._caveats()["gestational_hypertension"]}
+    assert "reporting_caveats" not in T.list_counties(county, "flagged", indicator="preterm_birth")
+    assert "100,000+" in T.list_counties(county, "flagged", state="WY")["note"]

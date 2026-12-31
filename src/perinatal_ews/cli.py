@@ -8,7 +8,7 @@
                          [--unavailable-years 2017,2018] [--fill-window] [--combine groups.yaml]
     perinatal-ews reference --input data/tidy_with_reference.csv --out out/ [--year 2024]
                             [--min-events 60] [--max-span 5]
-    perinatal-ews mcp [--results path-or-url]
+    perinatal-ews mcp [--results path-or-url] [--county-results path-or-url]
 """
 from __future__ import annotations
 
@@ -184,6 +184,8 @@ def main(argv: list[str] | None = None) -> None:
     mc = sub.add_parser("mcp", help="serve the published results to AI assistants over MCP (read-only)")
     mc.add_argument("--results", default=None,
                     help="latest.json path or URL (default: this repository's copy, else the published file)")
+    mc.add_argument("--county-results", default=None,
+                    help="2024 explorer.json path or URL for the county tools (default: as for --results)")
 
     args = p.parse_args(argv)
     if args.cmd == "demo":
@@ -218,7 +220,7 @@ def main(argv: list[str] | None = None) -> None:
             p.error(str(e))
     elif args.cmd == "mcp":
         from .mcp_server import main as mcp_main
-        mcp_main(args.results)
+        mcp_main(args.results, args.county_results)
     elif args.cmd == "run":
         cfg = load_config(args.config)
         tidy = pd.concat([load_tidy_csv(f, _count_indicators(cfg)) for f in args.input], ignore_index=True)

@@ -1,11 +1,11 @@
 """MCP server: lets AI assistants (Claude Desktop, Claude Code and other MCP clients) query the published results.
 
     pip install "perinatal-ews[agent]"
-    perinatal-ews mcp [--results path-or-url]
+    perinatal-ews mcp [--results path-or-url] [--county-results path-or-url]
 
 The server is read-only and runs on the user's own computer over stdio. It answers only from the published
-state results (see ``perinatal_ews.agent_tools``), which contain no counts of 9 or fewer and nothing about
-individuals. Setup: docs/mcp_server.md.
+state results and 2024 county results (see ``perinatal_ews.agent_tools``), which contain no counts of 9 or
+fewer and nothing about individuals. Setup: docs/mcp_server.md.
 """
 from __future__ import annotations
 
@@ -18,13 +18,16 @@ INSTRUCTIONS = (
     "cause; changes can come from how births are recorded. When a result carries a reporting_caveat (gestational "
     "hypertension), state it in one sentence with the result. Rates ending in _pct are percentages of births; "
     "rates ending in _per_1000 (with a rate_unit) are per 1,000 population, so report them as such, never as "
-    "percentages. Do not give clinical or individual advice. If the "
+    "percentages. The county tools (search_counties, list_counties) cover the 2024 final county data, for counties "
+    "with 100,000+ residents; their rates are fractions of births (0.0587 is 5.9%), so give them as percentages, "
+    "unless a rate_unit says per 1,000 population. Do not give clinical or individual advice. If the "
     "tools do not have the answer, say so."
 )
 
 
-def build_server(source: str | None = None):
-    """Create the MCP server; results are loaded once from `source` (path or URL; default: published results)."""
+def build_server(source: str | None = None, county_source: str | None = None):
+    """Create the MCP server. State results are loaded once from `source` (path or URL; default: published
+    results); county results from `county_source` the first time a county tool is called."""
     try:
         from mcp.server.mcpserver import MCPServer as Server          # mcp >= 2
     except ImportError:
@@ -36,9 +39,19 @@ def build_server(source: str | None = None):
     results = T.load_results(source)
     server = Server("perinatal-ews", instructions=INSTRUCTIONS)
 
+    counties: dict = {}
+
     def _call(fn, *args, **kwargs):
         try:
             return fn(results, *args, **kwargs)
+        except T.ToolError as e:
+            return {"error": str(e)}
+
+    def _county(fn, *args, **kwargs):
+        if not counties:
+            counties.update(T.load_county_results(county_source))
+        try:
+            return fn(counties, *args, **kwargs)
         except T.ToolError as e:
             return {"error": str(e)}
 
@@ -70,8 +83,23 @@ def build_server(source: str | None = None):
         """How well the full-year outlook performed when tested on past years."""
         return _call(T.outlook_track_record)
 
+    @server.tool()
+    def search_counties(query: str) -> dict:
+        """Find counties in the 2024 county results by name and/or state, e.g. "Hampden" or "Fulton, GA". Returns
+        FIPS codes (at most 15). Only counties with 100,000+ residents are scored."""
+        return {"counties": _county(T.search_counties, query)}
+
+    @server.tool()
+    def list_counties(filter: str = "flagged", state: str | None = None, indicator: str | None = None,
+                      limit: int = 25) -> dict:
+        """List 2024 county-indicator results matching a filter: 'flagged' (alert or watch), 'alert',
+        'subgroup_flag' (Medicaid or private-insurance births flagged), 'high_next_year_risk' (30% or more),
+        'stable_but_high_risk', 'need_and_access', 'higher_than_similar', 'unusual_data' or 'persistent_burden'.
+        Optionally one state (two-letter code) and one indicator key (e.g. 'preterm_birth'); limit: at most 100."""
+        return _county(T.list_counties, filter, state, indicator, limit)
+
     return server
 
 
-def main(source: str | None = None) -> None:
-    build_server(source).run()
+def main(source: str | None = None, county_source: str | None = None) -> None:
+    build_server(source, county_source).run()

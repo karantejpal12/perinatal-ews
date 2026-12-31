@@ -293,10 +293,10 @@
           years_in_highest_fifth: e.persistent ? e.persistent.years_worst : null });
       }
     }
-    const key = { alert: 0, watch: 1, stable: 2 };
+    const key = { alert: 0, watch: 1, stable: 2 };   // 'insufficient data' after these
     rows.sort((x, y) => f === 'persistent_burden' ? (y.years_in_highest_fifth - x.years_in_highest_fifth) || ((y.rate || 0) - (x.rate || 0))
       : f.includes('risk') ? (y.next_year_risk || 0) - (x.next_year_risk || 0)
-      : (key[x.status] - key[y.status]) || ((y.observed_vs_expected || 0) - (x.observed_vs_expected || 0)));
+      : ((key[x.status] ?? 3) - (key[y.status] ?? 3)) || ((y.observed_vs_expected || 0) - (x.observed_vs_expected || 0)));
     // Sorted on the stored rates; count indicators are then given per 1,000 population.
     const shown = rows.slice(0, lim).map(r => r.key && isCountIndicator(D, r.key)
       ? (({ key, ...x }) => scaleRates(D, key, x, ['rate', 'expected_rate', 'similar_counties_rate']))(r)
