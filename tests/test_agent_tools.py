@@ -73,7 +73,7 @@ def test_mcp_server_lists_and_runs_tools():
     server = build_server(str(LATEST))
     names = {t.name for t in asyncio.run(server.list_tools())}
     assert names == {"data_status", "list_state_flags", "get_state", "explain_state_flag", "outlook_track_record",
-                     "search_counties", "list_counties"}
+                     "search_counties", "get_county", "list_counties"}
     out = asyncio.run(server.call_tool("get_state", {"state": "Atlantis"}))
     assert "error" in json.dumps(out, default=str)
 
@@ -89,6 +89,10 @@ def test_mcp_server_runs_county_tools():
     assert "total_matching" in out
     out = json.dumps(asyncio.run(server.call_tool("list_counties", {"filter": "everything"})), default=str)
     assert "Unknown filter" in out
+    out = json.dumps(asyncio.run(server.call_tool("get_county", {"fips": "25013"})), default=str)
+    assert "Hampden County" in out and "plain_language_brief" in out
+    out = json.dumps(asyncio.run(server.call_tool("get_county", {"fips": "zzz"})), default=str)
+    assert "County not found" in out
 
 
 def test_gestational_hypertension_carries_reporting_caveat(res):
@@ -178,6 +182,10 @@ COUNTY_CASES = {
         {"filter": "flagged", "indicator": "gestational_hypertension", "limit": 100},
         {"filter": "persistent_burden", "indicator": "low_birth_weight", "limit": 7},
         {"filter": "flagged", "state": "WY"}, {"filter": "subgroup_flag", "limit": 500}],
+    # Every county, by FIPS code, plus name lookups and misses.
+    "get_county": [{"fips": c["id"]} for c in json.loads(EXPLORER.read_text())["counties"]] + [
+        {"fips": q} for q in ("Hampden, MA", "hampden county, ma", "Jefferson, LA", "orleans parish, la",
+                              "Anchorage, AK", "Fulton", "zzz", "00000", "")],
 }
 
 
@@ -186,23 +194,31 @@ def county():
     return T.load_county_results(EXPLORER)
 
 
-def _js_outputs(source: Path) -> dict:
-    """Run the explorer's tools in Node on the same cases."""
+def _js_outputs(source: Path, cases: dict | None = None) -> dict:
+    """Run the explorer's tools in Node on the same cases (by default COUNTY_CASES)."""
     import shutil
     import subprocess
     if not shutil.which("node"):
         pytest.skip("node is not installed")
     script = (f"const EWS = require({json.dumps(str(ROOT / 'js' / 'ews-tools.js'))});"
               f"const D = JSON.parse(require('fs').readFileSync({json.dumps(str(source))}, 'utf8'));"
-              f"const cases = {json.dumps(COUNTY_CASES)}; const out = {{}};"
+              f"const cases = {json.dumps(COUNTY_CASES if cases is None else cases)}; const out = {{}};"
               "for (const [n, list] of Object.entries(cases)) out[n] = list.map(a => EWS.TOOLS.find(t => t.name === n).run(D, a));"
               "process.stdout.write(JSON.stringify(out));")
     return json.loads(subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True).stdout)
 
 
+def _get_county(D: dict, fips: str) -> dict:
+    try:
+        return T.get_county(D, fips)
+    except T.ToolError as e:                 # the MCP server returns {"error": ...}, as the explorer's tool does
+        return {"error": str(e)}
+
+
 def _py_outputs(D: dict) -> dict:
     return {"search_counties": [T.search_counties(D, **a) for a in COUNTY_CASES["search_counties"]],
-            "list_counties": [T.list_counties(D, **a) for a in COUNTY_CASES["list_counties"]]}
+            "list_counties": [T.list_counties(D, **a) for a in COUNTY_CASES["list_counties"]],
+            "get_county": [_get_county(D, **a) for a in COUNTY_CASES["get_county"]]}
 
 
 def test_county_tools_match_the_explorer(county):
@@ -223,7 +239,9 @@ def test_county_list_with_a_count_indicator_matches_the_explorer(county, tmp_pat
                                    "similar": {"expected": 0.0131, "verdict": "higher than similar counties"}}
     f = tmp_path / "explorer.json"
     f.write_text(json.dumps(D))
-    assert _py_outputs(D) == _js_outputs(f)
+    py = _py_outputs(D)
+    assert {n: py[n] for n in ("search_counties", "list_counties")} == _js_outputs(f, {
+        n: COUNTY_CASES[n] for n in ("search_counties", "list_counties")})
     row = next(r for r in T.list_counties(D, "alert", indicator="teen_birth_rate")["rows"])
     assert row["rate"] == 15.235 and row["expected_rate"] == 12.1 and row["similar_counties_rate"] == 13.1
     assert row["rate_unit"] == T.COUNT_RATE_UNIT
@@ -263,3 +281,60 @@ def test_county_list_errors_and_caveats(county):
         assert gh["reporting_caveats"] == {"Gestational hypertension": T._caveats()["gestational_hypertension"]}
     assert "reporting_caveats" not in T.list_counties(county, "flagged", indicator="preterm_birth")
     assert "100,000+" in T.list_counties(county, "flagged", state="WY")["note"]
+
+
+def test_get_county_matches_the_explorer_on_every_county(county):
+    py = _py_outputs(county)["get_county"]
+    n = len(county["counties"])
+    assert all("plain_language_brief" in o for o in py[:n])
+    hampden = py[n]
+    assert hampden["fips"] == "25013" and py[n + 1] == hampden
+    assert hampden["plain_language_brief"].endswith("not confirmed problems.")
+    assert py[-3:] == [{"error": T.COUNTY_NOT_FOUND}] * 3
+    gh = hampden["indicators"]["Gestational hypertension"]
+    assert gh["reporting_caveat"] == T._caveats()["gestational_hypertension"]
+    assert list(gh["rates_by_year"]) == [str(y) for y in county["years"]]
+    assert any(o.get("need_and_access") for o in py[:n]) and any(o.get("unusual_data_this_year") for o in py[:n])
+
+
+def test_get_county_with_a_count_indicator_and_edge_cases_matches_the_explorer(county, tmp_path):
+    """A synthetic county exercising what the published file lacks: a count indicator (per 1,000), a flagged
+    payer subgroup, two persistent indicators, a high next-year risk, a rate that rounds on an exact tie
+    (5.25% -> "5.3%", as JavaScript's toFixed does), fields missing from an indicator and an empty context."""
+    D = copy.deepcopy(county)
+    D["count_indicators"] = ["teen_birth_rate"]
+    D["indicators"]["teen_birth_rate"] = "Teen birth rate"
+    c = D["counties"][0]
+    c["ctx"] = {}
+    c["need"] = {"priority": "high", "reasons": "no obstetric unit"}
+    c["ind"]["teen_birth_rate"] = {"level": "alert", "rate": 0.0152345, "expected": 0.0121, "rr": 1.259,
+                                   "births": 41000, "trend": [0.011, None, 0.0152345],
+                                   "subgroups": {"Medicaid": {"level": "watch", "rate": 0.02, "expected": 0.017}},
+                                   "similar": {"rate": 0.0152, "expected": 0.0131, "low": 0.01, "high": 0.014,
+                                               "verdict": "higher than similar counties"},
+                                   "persistent": {"status": "persistent", "years_worst": 4, "years_ranked": 5}}
+    pt = c["ind"]["preterm_birth"]
+    pt.update({"level": "watch", "rate": 0.0525, "risk": 0.45,
+               "persistent": {**pt["persistent"], "status": "persistent", "years_worst": 3}})
+    del pt["excess"]
+    f = tmp_path / "explorer.json"
+    f.write_text(json.dumps(D))
+    js = _js_outputs(f, {"get_county": [{"fips": c["id"]}]})["get_county"][0]
+    py = T.get_county(D, c["id"])
+    assert py == js
+    tb = py["indicators"]["Teen birth rate"]
+    assert tb["rate"] == 15.235 and tb["population"] == 41000 and tb["rate_unit"] == T.COUNT_RATE_UNIT
+    assert tb["rates_by_year"] == {"2016": 11.0, "2017": None, "2018": 15.235}
+    assert tb["subgroups"]["Medicaid"]["rate"] == 20.0
+    assert "excess_cases" not in py["indicators"]["Preterm birth"] and py["county_context"] == {}
+    b = py["plain_language_brief"]
+    assert "preterm birth (watch: 5.3% against" in b and "15.2 per 1,000" in b
+    assert "teen birth rate among medicaid births (watch, 20.0 per 1,000)" in b
+    assert "45% chance" in b and "in most years of" in b and "Need and access (high priority)" in b
+    assert T._to_fixed(0.125, 2) == "0.13" and T._to_fixed(2.5, 0) == "3"
+
+
+def test_find_county_needs_a_single_match(county):
+    assert T.find_county(county, "25013")["name"] == "Hampden County"
+    assert T.find_county(county, "Washington") is None            # several counties match
+    assert T.find_county(county, None) is None

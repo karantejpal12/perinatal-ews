@@ -18,7 +18,7 @@ INSTRUCTIONS = (
     "cause; changes can come from how births are recorded. When a result carries a reporting_caveat (gestational "
     "hypertension), state it in one sentence with the result. Rates ending in _pct are percentages of births; "
     "rates ending in _per_1000 (with a rate_unit) are per 1,000 population, so report them as such, never as "
-    "percentages. The county tools (search_counties, list_counties) cover the 2024 final county data, for counties "
+    "percentages. The county tools (search_counties, get_county, list_counties) cover the 2024 final county data, for counties "
     "with 100,000+ residents; their rates are fractions of births (0.0587 is 5.9%), so give them as percentages, "
     "unless a rate_unit says per 1,000 population. Do not give clinical or individual advice. If the "
     "tools do not have the answer, say so."
@@ -88,6 +88,13 @@ def build_server(source: str | None = None, county_source: str | None = None):
         """Find counties in the 2024 county results by name and/or state, e.g. "Hampden" or "Fulton, GA". Returns
         FIPS codes (at most 15). Only counties with 100,000+ residents are scored."""
         return {"counties": _county(T.search_counties, query)}
+
+    @server.tool()
+    def get_county(fips: str) -> dict:
+        """All 2024 results for one county (5-digit FIPS code from search_counties, or "name, ST"): status, rates,
+        expected rates, payer subgroups, year-by-year rates, next-year risk and its main factors, comparison with
+        similar counties, persistent burden, county context and need-and-access status, with a plain-language brief."""
+        return _county(T.get_county, fips)
 
     @server.tool()
     def list_counties(filter: str = "flagged", state: str | None = None, indicator: str | None = None,

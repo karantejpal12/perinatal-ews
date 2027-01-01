@@ -7,7 +7,7 @@
 - "Which Georgia counties had an alert in 2024?"
 - "How current are these data?"
 
-The browser-based **Ask AI** tab in the explorer ([ai_assistant.md](ai_assistant.md)) covers the 2024 county results. The MCP server covers this year's monthly state results and the full-year outlook, and is gaining the Ask AI tab's county tools (so far finding counties and listing county results), and works in whichever assistant your organisation already uses.
+The browser-based **Ask AI** tab in the explorer ([ai_assistant.md](ai_assistant.md)) covers the 2024 county results. The MCP server covers this year's monthly state results and the full-year outlook, and is gaining the Ask AI tab's county tools (so far finding a county, looking up all of its results and listing county results), and works in whichever assistant your organisation already uses.
 
 ## Setup
 
@@ -40,9 +40,10 @@ By default the server reads the repository copy of `results/latest/latest.json` 
 | `explain_state_flag` | What one result means, how the expected rate is set, the outlook and its track record, reliable results by mother's race, what the flag does not mean, and suggested follow-up checks |
 | `outlook_track_record` | How the full-year outlook performed on past years |
 | `search_counties` | 2024 county results: counties whose name matches (optionally "name, ST"), with FIPS codes, at most 15 |
+| `get_county` | 2024 county results: everything for one county (FIPS code or "name, ST"): status, rate and expected rate for each indicator, payer subgroups, rates by year, next-year risk and its main factors, comparison with similar counties, persistent burden, county context and need-and-access status, with the same plain-language brief as the county's page in the explorer |
 | `list_counties` | 2024 county results matching a filter (flagged, alert, payer subgroup flagged, high next-year risk, stable but high risk, need and access, higher than similar counties, unusual data, persistent burden), optionally in one state and for one indicator, at most 100 rows |
 
-The two county tools return the same results as the explorer's Ask AI tab for the same question. As there, county rates are fractions of births (0.0587 is 5.9%), except indicators that are counts per population, which are per 1,000 population with a `rate_unit`; the server tells the assistant so.
+The three county tools return the same results as the explorer's Ask AI tab for the same question. As there, county rates are fractions of births (0.0587 is 5.9%), except indicators that are counts per population, which are per 1,000 population with a `rate_unit`; the server tells the assistant so.
 
 ## Guardrails
 

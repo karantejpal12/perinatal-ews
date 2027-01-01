@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import urllib.request
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from .config import core_indicators, load_config
@@ -383,3 +385,195 @@ def list_counties(D: dict, filter: str = "flagged", state: str | None = None, in
     if cav:
         out["reporting_caveats"] = cav
     return out
+
+
+# ---- get_county: one county's full record and plain-language brief (the explorer's countyRecord and
+# countyBrief). Fields the file lacks are left out, as JSON.stringify leaves out undefined values there.
+
+_ABSENT = object()
+COUNTY_NOT_FOUND = "County not found. Use search_counties. Only counties with 100,000+ residents are included."
+
+
+def _js_truthy(x) -> bool:
+    """JavaScript truthiness: empty objects and lists are true, unlike in Python."""
+    return not (x is None or x is _ABSENT or x is False or x == "" or
+                (isinstance(x, (int, float)) and not isinstance(x, bool) and (x == 0 or x != x)))
+
+
+def _or_none(x):
+    return x if _js_truthy(x) else None
+
+
+def _present(d: dict) -> dict:
+    return {k: v for k, v in d.items() if v is not _ABSENT}
+
+
+def _to_fixed(x: float, d: int) -> str:
+    """Number.prototype.toFixed: the exact binary value rounded, ties away from zero for these positive rates."""
+    return str(Decimal(x).quantize(Decimal(1).scaleb(-d), rounding=ROUND_HALF_UP))
+
+
+def _pct_text(x, d: int = 1) -> str:
+    return "not available" if x is None else _to_fixed(100 * x, d) + "%"
+
+
+def _format_rate(D: dict, k: str, x, d: int = 1) -> str:
+    """A rate as the explorer shows it: per 1,000 for count indicators, otherwise a percentage of births."""
+    if x is None:
+        return _pct_text(x, d)
+    return f"{_to_fixed(1000 * x, d)} per 1,000" if k in _count_keys(D) else _pct_text(x, d)
+
+
+def _lower_label(t: str) -> str:
+    return re.sub(r"^[A-Z](?![A-Z])", lambda m: m.group().lower(), str(t))
+
+
+def find_county(D: dict, q) -> dict | None:
+    """A county by 5-digit FIPS code or name ("Hampden, MA", "Hampden County, MA"), as the explorer's findCounty:
+    None unless exactly one county matches."""
+    if not q:
+        return None
+    s = str(q).strip().lower()
+    if re.fullmatch(r"\d{5}", s):
+        return next((c for c in D["counties"] if c["id"] == s), None)
+    exact = [c for c in D["counties"] if f"{c['name']}, {c['state']}".lower() == s]
+    if exact:
+        return exact[0]
+
+    def norm(t):
+        t = re.sub(r"\b(county|parish|borough|city and borough|census area)\b", "", t.lower())
+        return re.sub(r"\s+", " ", t).replace(" ,", ",").strip()
+    qn = norm(s)
+    hits = [c for c in D["counties"] if norm(f"{c['name']}, {c['state']}") == qn]
+    if len(hits) == 1:
+        return hits[0]
+    part = [c for c in D["counties"] if qn in norm(f"{c['name']}, {c['state']}")]
+    return part[0] if len(part) == 1 else None
+
+
+def _scale_rates(D: dict, k: str, o, fields):
+    if not _js_truthy(o) or k not in _count_keys(D):
+        return o
+    r = dict(o)
+    for f in fields:
+        if f in r:
+            r[f] = _county_rate(D, k, r[f])
+    return {**r, "rate_unit": COUNT_RATE_UNIT}
+
+
+def _persistent_record(D: dict, p: dict) -> dict:
+    P = D["persistent"]
+    return _present({
+        "status": p.get("status", _ABSENT), "years_in_highest_fifth": p.get("years_worst", _ABSENT),
+        "years_ranked": p.get("years_ranked", _ABSENT), "which_years": p.get("worst_years", _ABSENT),
+        "window": f"{P['window_start']}-{P['window_end']}",
+        "rule": f"{P['min_years']} or more of the years in the highest fifth of the {len(D['counties'])} scored "
+                "counties = persistent",
+        "reliable": p.get("reliable", _ABSENT)})
+
+
+def _statewide(D: dict, c: dict, k: str) -> bool:
+    return any(p["state"] == c["state"] and p["indicator"] == k for p in (D.get("state_patterns") or []))
+
+
+def county_record(D: dict, c: dict) -> dict:
+    """Every result for one county (the explorer's countyRecord)."""
+    counts = _count_keys(D)
+    cav = _caveats()
+    ind = {}
+    for k, e in c["ind"].items():
+        lab = D["indicators"].get(k, k)
+        trend = e.get("trend") or []
+        subs = e.get("subgroups", _ABSENT)
+        if _js_truthy(subs) and k in counts:
+            subs = {g: _scale_rates(D, k, sd, ["rate", "expected"]) for g, sd in subs.items()}
+        den = ({"population": e.get("births", _ABSENT), "rate_unit": COUNT_RATE_UNIT} if k in counts
+               else {"births": e.get("births", _ABSENT)})
+        r = lambda key: _county_rate(D, k, e[key]) if key in e else _ABSENT     # noqa: E731
+        rec = {
+            "status_2024": e.get("level", _ABSENT), "rate": r("rate"), "expected_rate": r("expected"),
+            "observed_vs_expected": e.get("rr", _ABSENT), **den, "excess_cases": e.get("excess", _ABSENT),
+            "elevated_previous_year": e.get("sustained", _ABSENT), "subgroups": subs,
+            "next_year_risk_of_flag": e.get("risk"), "forecast_main_factors": _or_none(e.get("factors")),
+            "compared_with_similar_counties": _or_none(_scale_rates(D, k, e.get("similar"),
+                                                                    ["rate", "expected", "low", "high"])),
+            "statewide_pattern": _statewide(D, c, k),
+            "rates_by_year": {str(y): _county_rate(D, k, trend[i]) for i, y in enumerate(D["years"]) if i < len(trend)},
+        }
+        rec = _present(rec)
+        if k in cav:
+            rec["reporting_caveat"] = cav[k]
+        if _js_truthy(e.get("persistent")) and _js_truthy(D.get("persistent")):
+            rec["persistent_burden"] = _persistent_record(D, e["persistent"])
+        ind[lab] = rec
+    t = c.get("type")
+    types = D.get("types") or {}          # keyed by the type as text, as JavaScript objects are
+    return {"fips": c["id"], "county": c["name"], "state": c["state"], "data_year": D["year"],
+            "forecast_year": D["forecast_year"], "indicators": ind, "county_context": _or_none(c.get("ctx")),
+            "context_median_of_scored_counties": _or_none(D.get("context_median")),
+            "need_and_access": _or_none(c.get("need")),
+            "county_type": ({"type": t, "description": types[str(t)]["description"] if _js_truthy(types.get(str(t))) else None}
+                            if _js_truthy(t) else None),
+            "unusual_data_this_year": _or_none(c.get("unusual"))}
+
+
+def county_brief(D: dict, c: dict) -> str:
+    """A plain-language summary of one county, written by fixed rules (the explorer's countyBrief)."""
+    lab = lambda k: _lower_label(D["indicators"].get(k, k))     # noqa: E731
+    fr = lambda k, x: _format_rate(D, k, x)                      # noqa: E731
+    items = list(c["ind"].items())
+    parts = []
+    flags = [(k, e) for k, e in items if _flagged(e)]
+    if flags:
+        parts.append(f"In {D['year']}, {c['name']}, {c['state']} was flagged for " + "; ".join(
+            f"{lab(k)} ({e['level']}: {fr(k, e.get('rate'))} against {fr(k, e.get('expected'))} expected)"
+            for k, e in flags) + ".")
+    else:
+        parts.append(f"In {D['year']}, {c['name']}, {c['state']} had no county-wide flags on the {len(items)} "
+                     "indicators scored.")
+    subs = [f"{lab(k)} among {s.lower()} births ({sd['level']}, {fr(k, sd.get('rate'))})"
+            for k, e in items for s, sd in (e.get("subgroups") or {}).items() if sd.get("level") in FLAGGED]
+    if subs:
+        parts.append(f"Within payer groups: {'; '.join(subs)}.")
+    sw = [k for k, _ in items if _statewide(D, c, k)]
+    if sw:
+        parts.append(f"Many {c['state']} counties were flagged for {' and '.join(lab(k) for k in sw)}, so the change "
+                     "may be state-wide or reflect how the state records it.")
+    risky = sorted([(k, e) for k, e in items if (e.get("risk") or 0) >= 0.3], key=lambda x: -x[1]["risk"])
+    if risky:
+        parts.append(f"The forecast gives a {_pct_text(risky[0][1]['risk'], 0)} chance of a {D['forecast_year']} flag "
+                     f"for {lab(risky[0][0])}.")
+    hi = [(k, e) for k, e in items if _js_truthy(e.get("similar")) and "higher" in str(e["similar"].get("verdict"))]
+    if hi:
+        parts.append("Compared with counties in similar conditions, " + "; ".join(
+            f"{lab(k)} is higher ({fr(k, e['similar'].get('rate'))} vs {fr(k, e['similar'].get('expected'))})"
+            for k, e in hi) + ".")
+    P = D.get("persistent")
+    pers = ([(k, e) for k, e in items if _js_truthy(e.get("persistent")) and e["persistent"].get("status") == "persistent"]
+            if _js_truthy(P) else [])
+    if pers:
+        many = len(pers) > 1
+        when = "most years" if many else f"{pers[0][1]['persistent']['years_worst']} of {pers[0][1]['persistent']['years_ranked']} years"
+        what = ", ".join(lab(k) + (f" ({e['persistent']['years_worst']} of {e['persistent']['years_ranked']})" if many else "")
+                         for k, e in pers)
+        parts.append(f"Separately from change flags, its rate was among the highest fifth of the {len(D['counties'])} "
+                     f"scored counties in {when} of {P['window_start']}–{P['window_end']} for {what}; this is a "
+                     "persistently high level, not a recent change.")
+    need = c.get("need")
+    if _js_truthy(need):
+        parts.append(f"Need and access ({'high priority' if need.get('priority') == 'high' else 'for review'}): "
+                     f"{need.get('reasons')}.")
+    if _js_truthy(c.get("unusual")):
+        parts.append(f"The machine-learning data check found this county's {D['year']} record unusual ({c['unusual']}); "
+                     "confirm the data before acting on its flags.")
+    parts.append("These are statistical flags for local follow-up, not confirmed problems.")
+    return " ".join(parts)
+
+
+def get_county(D: dict, fips: str) -> dict:
+    """All 2024 results for one county (FIPS code or "name, ST") with its plain-language brief, as the
+    explorer's get_county tool."""
+    c = find_county(D, fips)
+    if c is None:
+        raise ToolError(COUNTY_NOT_FOUND)
+    return {**county_record(D, c), "plain_language_brief": county_brief(D, c)}
